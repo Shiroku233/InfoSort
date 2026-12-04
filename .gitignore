@@ -7,6 +7,7 @@ __pycache__/
 .test-tmp/
 .ruff_cache/
 .mypy_cache/
+jieba.cache
 
 # 运行数据（对应 docs/05 的 data_root，默认 %LOCALAPPDATA%\InfoSort）
 data/
