@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__, importers
-from .config import Policy, data_root, db_path, ollama_url, output_dir, t1_model
+from .config import Policy, data_root, db_path, frontend_dist, ollama_url, output_dir, t1_model
 from .db import Db
 from .ingest import ingest
 from .policy import PolicyError
@@ -65,7 +65,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         finally:
             db.close()
 
-    static_dir = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+    static_dir = frontend_dist()
     has_ui = (static_dir / "index.html").exists()
     if has_ui:
         assets = static_dir / "assets"

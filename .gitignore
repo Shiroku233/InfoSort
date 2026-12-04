@@ -24,3 +24,7 @@ fixtures/**/*.local.*
 node_modules/
 frontend/dist/
 .npm-cache/
+
+# 打包
+build/
+dist/

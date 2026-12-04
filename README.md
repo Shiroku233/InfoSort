@@ -4,7 +4,7 @@
 >
 > InfoSort 不采集内容：它只导入你用现有开源工具导出的文件，做轻量提炼，写出 `.md`。
 
-**状态**：v0.7 已开工（2026-12-04）。文档与约定冻结；v0.1 骨架跑通（导入 / 库 / 限制 / T0 / T1 可选 / CLI / 本地 API / Web UI），打包未开始。
+**状态**：v0.8 已开工（2026-12-04）。文档与约定冻结；v0.1 骨架跑通（导入 / 库 / 限制 / T0 / T1 可选 / CLI / 本地 API / Web UI / exe 打包），待真实样本校准。
 **一句话**：**不做采集器，做采集器的下游；不追求全自动，追求“选中的内容真的被消化”。**
 
 ---
@@ -36,6 +36,8 @@
 | [08 路线图与 MVP](docs/08-roadmap-and-mvp.md) | Phase 0、3–4 周 MVP、验收、开源清单 | 决定“先做什么” |
 | [09 最终决策与执行参数](docs/09-decisions-and-open-questions.md) | 已定决策、工具链、默认参数、执行顺序 | 执行前必读 |
 | [10 执行交接（一页纸）](docs/10-execution-handoff.md) | 工具链命令、最小功能、验收、不要做什么 | 直接交给执行者 |
+| [11 开工前准备清单](docs/11-prework-checklist.md) | 阻塞项、环境实测、待拍板问题 | 开工前对齐 |
+| [12 安装与使用](docs/12-install-and-usage.md) | 源码/exe 两种用法、数据位置、限制、隐私 | 自己用/分享时读 |
 | [附录：资料来源](docs/appendix-sources.md) | 引用链接与访问日期 | 查证时用 |
 
 **三条阅读路径**
@@ -157,3 +159,17 @@ uv run python -m infosort summarize --ids <id> --t1
 - T1 只改写 T0 已经抽到的要点，**时间戳沿用 T0 原句**；要求模型输出 JSON，非 JSON/越界/超时/Ollama 没开都**自动降级 T0**。
 - 只连 `127.0.0.1:11434`；模型可用 `INFOSORT_T1_MODEL` 覆盖（默认 `qwen2.5:3b`），Web UI 设置页有开关。
 - 单次 T1 调用上限仍由 policy 控制（≤40 次/运行，4 次/条）；digest 暂只汇总 T0（多条改写留到后续）。
+
+---
+
+## 11. 打包 Windows exe
+
+```powershell
+cd frontend; npm install; npm run build; cd ..
+uv run pyinstaller --noconfirm infosort.spec
+dist\InfoSort\InfoSort.exe
+```
+
+- one-folder 产物 `dist\InfoSort\`（约 70 MB）；双击 exe = `serve` + 自动打开浏览器。
+- 实测：exe 内 `/` 返回界面、`/api/import/preview` 解析 demo 样本、`/api/runs` 正常写出 md（`model: none`，模板与 jieba 都从 `_internal` 加载）。
+- 不打包模型与采集器；安装/使用/限制/隐私见 [docs/12](docs/12-install-and-usage.md)。

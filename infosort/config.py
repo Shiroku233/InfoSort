@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -56,8 +57,19 @@ def output_dir(root: Path | None = None) -> Path:
     return (root or data_root()) / "output"
 
 
+def app_base_dir() -> Path:
+    """资源根目录：源码运行时是仓库根；PyInstaller one-folder 时是 _internal。"""
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+    return Path(__file__).resolve().parent.parent
+
+
 def templates_dir() -> Path:
-    return Path(__file__).resolve().parent / "templates"
+    return app_base_dir() / "infosort" / "templates"
+
+
+def frontend_dist() -> Path:
+    return app_base_dir() / "frontend" / "dist"
 
 
 def ollama_url() -> str:
