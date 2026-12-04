@@ -177,6 +177,8 @@ setx INFOSORT_ASR_MODEL "E:\DevTools\AI\Whisper\models\medium"
 - 单条：`uv run python -m infosort asr <本地音频/视频> --item <id> --out-srt out.srt`（写回条目，状态变 `ready`）。
 - 批量：`uv run python scripts/asr_library.py --limit 3`（只处理 `needs_text` 的 B 站条目；yt-dlp 下音频 → ASR → 写回 → 删音频）。
 - 实测：medium + RTX 5060，冷启动约 22s（含模型/cuDNN 加载），热转写约 6× 实时（5 秒音频 0.8s）；CUDA 缺库时自动退回 CPU。
+- 质量优先用 7B：`ollama pull qwen2.5:7b`（RTX 5060 8GB 可跑，实测 58 tok/s），
+  然后 `setx INFOSORT_T1_MODEL "qwen2.5:7b"`；3B 作为快速档。
 - 模型目录可用 `INFOSORT_ASR_DIR` 覆盖；设备可用 `INFOSORT_ASR_DEVICE=cpu|cuda` 强制。
 
 ---
