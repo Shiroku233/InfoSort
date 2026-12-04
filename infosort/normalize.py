@@ -30,9 +30,10 @@ def build_item(imported: ImportedItem, imported_at: str | None = None) -> dict:
 
     if "title" in missing or "url" in missing:
         status = "needs_review"
-    elif imported.content.strip():
+    elif imported.content_type in {"subtitle", "article"} and imported.content.strip():
         status = "ready"
     else:
+        # 只有简介/什么都没有：缺字幕或正文
         status = "needs_text"
 
     content_hash = hashlib.sha256(imported.content.encode("utf-8")).hexdigest() if imported.content else ""

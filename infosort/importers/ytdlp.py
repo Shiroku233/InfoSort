@@ -35,11 +35,15 @@ def _from_info(info_path: Path) -> ImportedItem:
     if platform == "web" and "bilibili" in url:
         platform = "bilibili"
     duration = parse_duration(pick(data, "duration", "duration_string"))
+    native = str(pick(data, "id", "display_id", default=""))
+    part = _part_number(url)
+    if part and part > 1 and not native.endswith((f"-p{part}", f"_p{part}")):
+        native = f"{native}-p{part}"
     item = ImportedItem(
         platform=platform,
         title=title,
         url=normalize_url(url) or url,
-        platform_item_id=str(pick(data, "id", "display_id", default="")),
+        platform_item_id=native,
         author=str(pick(data, "uploader", "channel", "creator", "uploader_id", default="")).strip(),
         duration_sec=duration,
         published_at=pick(data, "timestamp", "release_timestamp", "upload_date"),
@@ -51,6 +55,15 @@ def _from_info(info_path: Path) -> ImportedItem:
     if segments:
         item.with_segments(segments, lang)
     return item
+
+
+def _part_number(url: str) -> int | None:
+    """多 P 课程：同一 BV 的不同 p 必须是不同条目（否则会互相去重）。"""
+    from urllib.parse import parse_qs, urlsplit
+
+    query = parse_qs(urlsplit(url or "").query)
+    raw = (query.get("p") or [""])[0]
+    return int(raw) if raw.isdigit() else None
 
 
 def _best_subtitle(info_path: Path) -> tuple[list[Segment], str | None]:

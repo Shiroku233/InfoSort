@@ -283,7 +283,10 @@ class Db:
 
     def get_text(self, item_id: str) -> sqlite3.Row | None:
         return self.conn.execute(
-            "SELECT * FROM texts WHERE item_id=? ORDER BY rowid LIMIT 1", (item_id,)
+            "SELECT * FROM texts WHERE item_id=?"
+            " ORDER BY CASE kind WHEN 'subtitle' THEN 0 WHEN 'article' THEN 1 ELSE 2 END, rowid"
+            " LIMIT 1",
+            (item_id,),
         ).fetchone()
 
     def add_segments(self, item_id: str, segments: list) -> None:

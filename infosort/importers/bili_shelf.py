@@ -79,7 +79,8 @@ def _from_record(record: dict) -> ImportedItem:
     duration = parse_duration(
         pick(record, "duration", "duration_sec", "length", "video_duration", "duration_second")
     )
-    content = pick(record, "content", "subtitle", "transcript", "description", "desc", "intro", default="")
+    content = pick(record, "content", "subtitle", "transcript")
+    description = pick(record, "description", "desc", "intro", default="")
     item = ImportedItem(
         platform="bilibili",
         title=str(title).strip(),
@@ -94,6 +95,9 @@ def _from_record(record: dict) -> ImportedItem:
     )
     if content:
         item.with_content(str(content), "subtitle" if pick(record, "content_type") == "subtitle" else "article")
+    elif description:
+        # 收藏清单通常只有简介：标成 description，状态进 needs_text，等 yt-dlp 补字幕
+        item.with_content(str(description), "description")
     return item
 
 

@@ -16,6 +16,7 @@ class IngestStats:
     total: int = 0
     created: int = 0
     skipped: int = 0
+    upgraded: int = 0
     needs_text: int = 0
     needs_review: int = 0
     collections: list[str] = field(default_factory=list)
@@ -26,6 +27,7 @@ class IngestStats:
             "total": self.total,
             "created": self.created,
             "skipped": self.skipped,
+            "upgraded": self.upgraded,
             "needs_text": self.needs_text,
             "needs_review": self.needs_review,
         }
@@ -43,6 +45,8 @@ def ingest(db: Db, result: ImportResult, path: str | Path) -> IngestStats:
         item_id, created = db.upsert_item(item)
         if not created:
             stats.skipped += 1
+            if _upgrade_content(db, item_id, imported, item["title"]):
+                stats.upgraded += 1
             continue
         stats.created += 1
         _store_content(db, item_id, imported, item["title"])
@@ -54,6 +58,26 @@ def ingest(db: Db, result: ImportResult, path: str | Path) -> IngestStats:
         result.source_tool or "unknown", str(path), result.files, stats.created
     )
     return stats
+
+
+def _upgrade_content(db: Db, item_id: str, imported: ImportedItem, title: str) -> bool:
+    """重复导入时补全文本：收藏清单只有简介，yt-dlp 抓到字幕后要把同一条升级。"""
+    if imported.content_type not in {"subtitle", "article"} or not imported.content.strip():
+        return False
+    current = db.get_text(item_id)
+    if current and current["kind"] == "subtitle" and current["char_count"] >= len(imported.content):
+        return False
+    db.set_text(item_id, imported.content_type, imported.content, imported.lang)
+    if imported.segments:
+        db.add_segments(item_id, imported.segments)
+    db.conn.execute(
+        "UPDATE items SET status='ready', content_type=?, duration_sec=COALESCE(duration_sec, ?)"
+        " WHERE id=?",
+        (imported.content_type, imported.duration_sec, item_id),
+    )
+    db.conn.commit()
+    db.index_item(item_id, title, imported.content)
+    return True
 
 
 def _store_content(db: Db, item_id: str, imported: ImportedItem, title: str) -> None:

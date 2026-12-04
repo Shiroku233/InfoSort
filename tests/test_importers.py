@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 from pathlib import Path
@@ -51,6 +51,29 @@ def test_markdown_frontmatter_and_heading_fallback(md_dir: Path) -> None:
     assert "信息管理的关键" in first.content
     fallback = next(i for i in result.items if i.title.startswith("一篇"))
     assert fallback.title == "一篇没有 frontmatter 的文章"
+
+
+def test_ytdlp_multipart_gets_unique_id(work_dir: Path) -> None:
+    folder = work_dir / "course"
+    folder.mkdir()
+    (folder / "第2P.info.json").write_text(
+        json.dumps(
+            {
+                "id": "BV1xx411c7mD",
+                "title": "第二讲",
+                "webpage_url": "https://www.bilibili.com/video/BV1xx411c7mD?p=2",
+                "duration": 1800,
+                "uploader": "课程UP",
+                "extractor_key": "BiliBili",
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    result = importers.load(folder)
+    item = result.items[0]
+    assert item.platform_item_id == "BV1xx411c7mD-p2"
+    assert "p=2" in item.url
 
 
 def test_generic_json_contract(work_dir: Path) -> None:
