@@ -115,14 +115,23 @@ def t1_model() -> str:
     return os.environ.get("INFOSORT_T1_MODEL", "qwen2.5:3b")
 
 
+_LOCAL_WHISPER = Path(r"E:\DevTools\AI\Whisper\models")
+
+
 def asr_model() -> str:
-    """ASR 默认模型尺寸（medium；small/base 可用 INFOSORT_ASR_MODEL 覆盖）。"""
-    return os.environ.get("INFOSORT_ASR_MODEL", "medium")
+    """ASR 模型：环境变量优先；其次本机 DevTools 目录；最后用 medium（会触发下载）。"""
+    env = os.environ.get("INFOSORT_ASR_MODEL")
+    if env:
+        return env
+    for candidate in (_LOCAL_WHISPER / "medium", data_root() / "models" / "whisper" / "medium"):
+        if candidate.is_dir():
+            return str(candidate)
+    return "medium"
 
 
 def asr_dir() -> Path:
-    """ASR 模型缓存目录（默认用户缓存；可用 INFOSORT_ASR_DIR 指到 DevTools）。"""
+    """ASR 模型缓存目录：默认放在数据目录（AppData/InfoSort/models/whisper）。"""
     env = os.environ.get("INFOSORT_ASR_DIR")
     if env:
         return Path(env).expanduser()
-    return Path.home() / ".cache" / "infosort" / "whisper"
+    return data_root() / "models" / "whisper"
