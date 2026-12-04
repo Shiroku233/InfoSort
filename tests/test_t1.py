@@ -9,8 +9,9 @@ from infosort import importers
 from infosort.db import Db
 from infosort.ingest import ingest
 from infosort.service import execute_run
+from infosort.subtitles import Segment
 from infosort.summarize import t1
-from infosort.summarize.t0 import Point, T0Result
+from infosort.summarize.t0 import summarize as t0_summarize
 
 
 class FakeResponse:
@@ -28,13 +29,15 @@ class FakeResponse:
             raise httpx.HTTPStatusError("bad status", request=request, response=response)
 
 
-def _result() -> T0Result:
-    return T0Result(
-        one_liner="原标题结论",
-        points=[Point("要点一", "[00:01]"), Point("要点二", "[00:02]")],
-        limitations=["原局限"],
-        keywords=["旧词"],
-    )
+def _map_payload(summary: str, points: list[tuple[str, str]]) -> dict:
+    import json
+
+    return {
+        "response": json.dumps(
+            {"summary": summary, "points": [{"text": t, "t": ts} for t, ts in points]},
+            ensure_ascii=False,
+        )
+    }
 
 
 def test_available_true(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -50,48 +53,72 @@ def test_available_false_on_connection_error(monkeypatch: pytest.MonkeyPatch) ->
     assert t1.available() is False
 
 
-def test_rewrite_inherits_timestamps(monkeypatch: pytest.MonkeyPatch) -> None:
-    payload = {
-        "response": (
-            '{"one_liner": "改写结论", "points": [{"i": 0, "text": "改写一"},'
-            ' {"i": 1, "text": "改写二"}], "limitations": ["改写局限"], "keywords": ["新词"]}'
-        )
-    }
+def test_analyze_single_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = _map_payload("这一段讲收藏要变成队列。", [("收藏是队列，不是仓库", "00:12")])
     monkeypatch.setattr(t1.httpx, "post", lambda *args, **kwargs: FakeResponse(200, payload))
-    original = _result()
-    rewritten = t1.rewrite(original, "标题", "standard")
-    assert rewritten.one_liner == "改写结论"
-    assert [p.text for p in rewritten.points] == ["改写一", "改写二"]
-    assert rewritten.points[0].ts == "[00:01]"
-    assert rewritten.points[1].ts == "[00:02]"
-    assert rewritten.limitations == ["改写局限"]
-    assert rewritten.keywords == ["新词"]
+    text = "收藏是队列，不是仓库。"
+    outcome = t1.analyze("标题", text, None, "standard")
+    assert outcome.calls == 1
+    assert outcome.result.points[0].text.startswith("收藏是队列")
+    assert outcome.result.points[0].ts == "[00:12]"
+    assert outcome.result.points[0].ts_ms == 12_000
+    assert outcome.result.sections
+    assert outcome.result.one_liner == "这一段讲收藏要变成队列。"
 
 
-def test_rewrite_rejects_invalid_json(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_analyze_chunks_and_merges(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+
+    def fake_post(*args: object, **kwargs: object) -> FakeResponse:
+        calls.append(1)
+        index = len(calls)
+        point = "把收藏变成队列，而不是仓库" if index == 1 else "每周只处理五条高价值内容"
+        return FakeResponse(
+            200,
+            _map_payload(f"第 {index} 段概括。", [(point, f"0{index}:00")]),
+        )
+
+    monkeypatch.setattr(t1.httpx, "post", fake_post)
+    segments = [
+        Segment(0, 1000, "因此第一条要点是把收藏变成队列。" * 100),
+        Segment(60_000, 61_000, "因此第二条要点是每周只处理五条。" * 100),
+    ]
+    outcome = t1.analyze("标题", " ".join(s.text for s in segments), segments, "standard", max_calls=2)
+    assert outcome.calls == 2
+    assert len(calls) == 2
+    assert len(outcome.result.sections) == 2
+    assert len(outcome.result.points) == 2
+    assert outcome.result.points[0].ts == "[01:00]"
+    assert outcome.result.points[1].ts == "[02:00]"
+
+
+def test_analyze_rejects_invalid_json(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         t1.httpx, "post", lambda *args, **kwargs: FakeResponse(200, {"response": "不是 JSON"})
     )
     with pytest.raises(t1.T1Unavailable):
-        t1.rewrite(_result(), "标题", "standard")
+        t1.analyze("标题", "因此这是一段有效的字幕文本。", None, "standard")
 
 
-def test_rewrite_rejects_out_of_range_index(monkeypatch: pytest.MonkeyPatch) -> None:
-    payload = {"response": '{"one_liner": "x", "points": [{"i": 9, "text": "越界"}]}'}
-    monkeypatch.setattr(t1.httpx, "post", lambda *args, **kwargs: FakeResponse(200, payload))
+def test_analyze_rejects_empty_text() -> None:
     with pytest.raises(t1.T1Unavailable):
-        t1.rewrite(_result(), "标题", "standard")
+        t1.analyze("标题", "   ", None, "standard")
 
 
-def test_rewrite_raises_when_no_points() -> None:
+def test_analyze_raises_when_no_points(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        t1.httpx,
+        "post",
+        lambda *args, **kwargs: FakeResponse(200, {"response": '{"summary":"只有概括","points":[]}'}),
+    )
     with pytest.raises(t1.T1Unavailable):
-        t1.rewrite(T0Result(one_liner="x"), "标题", "standard")
+        t1.analyze("标题", "因此这是一段有效的字幕文本。", None, "standard")
 
 
-def test_prompt_only_allows_existing_facts() -> None:
-    prompt = t1.build_prompt(_result(), "标题", "standard")
-    assert "不得添加原文没有的事实" in prompt
-    assert "[0] 要点一" in prompt
+def test_prompt_rules() -> None:
+    prompt = t1.build_map_prompt("标题", ["[01:00] 因此要控制数量"], 1, 2)
+    assert "不得编造" in prompt
+    assert "时间戳必须从下面原文里选" in prompt
     assert "只输出 JSON" in prompt
 
 
@@ -108,21 +135,21 @@ def test_service_falls_back_when_ollama_down(
         )
         assert outcome.t1_available is False
         assert outcome.t1_used == 0
-        content = outcome.paths[0].read_text(encoding="utf-8")
-        assert "model: none" in content
+        assert "model: none" in outcome.paths[0].read_text(encoding="utf-8")
     finally:
         db.close()
 
 
-def test_service_uses_t1_when_available(
+def test_service_uses_t1_and_records_calls(
     data_root, bili_json, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(t1, "available", lambda *args, **kwargs: True)
 
-    def fake_rewrite(result: T0Result, title: str, style: str, **kwargs: object) -> T0Result:
-        return replace(result, one_liner="T1 改写后的结论")
+    def fake_analyze(title: str, text: str, segments, style: str, **kwargs: object) -> t1.AnalyzeOutcome:
+        base = t0_summarize(title, text, segments, style)
+        return t1.AnalyzeOutcome(replace(base, one_liner="T1 提炼后的结论"), calls=2)
 
-    monkeypatch.setattr(t1, "rewrite", fake_rewrite)
+    monkeypatch.setattr(t1, "analyze", fake_analyze)
     db = Db(data_root / "infosort.db")
     try:
         ingest(db, importers.load(bili_json), bili_json)
@@ -131,9 +158,11 @@ def test_service_uses_t1_when_available(
             db, items, style="standard", out_root=data_root / "out", t1=True, confirmed=True
         )
         assert outcome.t1_available is True
-        assert outcome.t1_used == len(items)
+        assert outcome.t1_used == 1  # 只有一条有正文
         content = outcome.paths[0].read_text(encoding="utf-8")
-        assert "T1 改写后的结论" in content
+        assert "T1 提炼后的结论" in content
         assert "model: qwen2.5:3b" in content
+        row = db.conn.execute("SELECT llm_calls FROM consumption_log ORDER BY id DESC LIMIT 1").fetchone()
+        assert row["llm_calls"] == 2
     finally:
         db.close()

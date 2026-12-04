@@ -120,7 +120,7 @@ def execute_run(
     written: list[Path] = []
     use_t1 = bool(t1) and style != "digest"
     t1_available = t1_service.available() if use_t1 else False
-    stats = {"t1_used": 0, "t1_fallback": 0}
+    stats = {"t1_used": 0, "t1_fallback": 0, "llm_calls": 0}
     try:
         if style == "digest":
             written.append(
@@ -133,7 +133,8 @@ def execute_run(
                 written.append(
                     _write_single(db, item, texts[item["id"]], style=style,
                                   out_root=Path(out_root), run_id=run_id,
-                                  t1_available=t1_available, stats=stats)
+                                  t1_available=t1_available, stats=stats,
+                                  max_calls=policy.max_llm_calls_per_item)
                 )
     except Exception as exc:
         logger.warning("run.failed run_id=%s error=%s", run_id, safe(str(exc)))
@@ -145,7 +146,7 @@ def execute_run(
         items=len(items),
         total_duration_sec=est.total_duration_sec,
         chunks=est.chunks,
-        llm_calls=stats["t1_used"],
+        llm_calls=stats["llm_calls"],
         elapsed_ms=elapsed_ms,
     )
     db.finish_run(run_id, "ok")
@@ -178,14 +179,20 @@ def _write_single(
     run_id: str,
     t1_available: bool,
     stats: dict,
+    max_calls: int = 4,
 ) -> Path:
-    summary = summarize(item["title"], text, load_segments(db, item["id"]), style)
+    segments = load_segments(db, item["id"])
+    summary = summarize(item["title"], text, segments, style)
     model = "none"
-    if t1_available:
+    if t1_available and text.strip():
         try:
-            summary = t1_service.rewrite(summary, item["title"], style)
+            outcome = t1_service.analyze(
+                item["title"], text, segments, style, max_calls=max_calls
+            )
+            summary = outcome.result
             model = t1_model()
             stats["t1_used"] += 1
+            stats["llm_calls"] += outcome.calls
         except t1_service.T1Unavailable:
             stats["t1_fallback"] += 1
     md = render_item(item, summary, style=style, model=model, tags=summary.keywords[:3] or None)

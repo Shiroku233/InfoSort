@@ -1,25 +1,38 @@
-"""T1 本地小模型（Ollama）：只改写 T0 已有要点，不新增事实；失败一律降级 T0。
+"""T1 本地模型（Ollama）：把字幕/正文提炼成「知识笔记」（map-reduce）。
 
-调用约束（docs/04 §3.3、docs/09 §3）：只连本机 127.0.0.1；单条 ≤4 次调用；
-超时/不可用/输出不合法 → 抛 T1Unavailable，由调用方退回 T0。
+约束（docs/04 §3.3、docs/09 §3）：只连本机；单条 ≤4 次调用；超时/不可用/输出不合法
+一律抛 T1Unavailable，由调用方降级 T0。时间戳只能来自输入字幕，模型不得编造。
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import replace
+import re
+from dataclasses import dataclass, replace
 
 import httpx
 
 from ..config import ollama_url, t1_model
-from .t0 import Point, T0Result
+from ..subtitles import Segment
+from ..text import split_sentences, truncate
+from .t0 import Point, Section, T0Result, summarize
 
-MAX_POINTS = 7
-MAX_POINT_CHARS = 120
+MAX_POINTS = {"brief": 5, "standard": 8, "digest": 8}
+CHUNK_CHARS = 6000
+MAX_POINTS_PER_CHUNK = 6
+
+_TS = re.compile(r"\[?(\d{1,2}):(\d{2})(?::(\d{2}))?\]?")
+_PUNCT = re.compile(r"[\s，。！？、；：\"'（）()\[\]【】,.!?;:]+")
 
 
 class T1Unavailable(Exception):
     """Ollama 不可用、超时或输出不合法；调用方应降级 T0。"""
+
+
+@dataclass
+class AnalyzeOutcome:
+    result: T0Result
+    calls: int
 
 
 def available(timeout: float = 1.0) -> bool:
@@ -31,103 +44,226 @@ def available(timeout: float = 1.0) -> bool:
         return False
 
 
-def rewrite(
-    result: T0Result,
+def analyze(
     title: str,
-    style: str,
+    text: str,
+    segments: list[Segment] | None = None,
+    style: str = "standard",
     *,
     model: str | None = None,
-    timeout: float = 120.0,
-) -> T0Result:
-    """用本地模型改写 one_liner/points/limitations/keywords，时间戳沿用 T0 的原句。"""
-    if not result.points:
-        raise T1Unavailable("没有可改写的要点（信息不足）")
+    timeout: float = 180.0,
+    max_calls: int = 4,
+) -> AnalyzeOutcome:
+    """字幕 → 分块 → 每块提炼 JSON 要点 → 合并；调用次数 ≤ max_calls。"""
+    text = (text or "").strip()
+    if not text:
+        raise T1Unavailable("没有可提炼的文本")
     model = model or t1_model()
-    prompt = build_prompt(result, title, style)
+    base = summarize(title, text, segments, style)  # T0 提供原话/局限/关键词
+    lines = _timestamped_lines(text, segments)
+    chunks = _chunk_lines(lines, max_calls)
+    points: list[tuple[str, int | None]] = []
+    sections: list[Section] = []
+    for index, chunk in enumerate(chunks):
+        prompt = build_map_prompt(title, chunk["lines"], index + 1, len(chunks))
+        data = _call(prompt, model, timeout)
+        parsed = _parse_map(data)
+        for item in parsed["points"]:
+            points.append((item["text"], item["ts_ms"] or chunk["start_ms"]))
+        if parsed["summary"]:
+            sections.append(
+                Section(
+                    label=_label(chunk["start_ms"]),
+                    text=truncate(parsed["summary"], 220),
+                    ts=_label(chunk["start_ms"]),
+                )
+            )
+    merged = _merge_points(points, MAX_POINTS.get(style, 8))
+    if not merged:
+        raise T1Unavailable("模型没有产出可用要点")
+    one_liner = _one_liner(sections, merged, base)
+    return AnalyzeOutcome(
+        result=replace(
+            base,
+            one_liner=one_liner,
+            points=merged,
+            sections=sections or base.sections,
+            strength=3.0,
+        ),
+        calls=len(chunks),
+    )
+
+
+# -- prompt / 解析 ---------------------------------------------------------
+def build_map_prompt(title: str, lines: list[str], index: int, total: int) -> str:
+    body = "\n".join(lines)
+    return (
+        "你在为一条中文视频写学习笔记。下面是带时间戳的字幕片段"
+        f"（第 {index}/{total} 段）。\n"
+        "要求：\n"
+        "1. 只提取对理解内容有用的信息：结论、方法、步骤、数字、术语；\n"
+        "2. 不要复述“大家好/我们来看/这个那个”等口语和填充词；\n"
+        "3. 每条要点 ≤80 字，保留数字和专有名词；\n"
+        "4. 时间戳必须从下面原文里选，不得编造；\n"
+        "5. summary 用 2–4 句书面语概括这一段。\n"
+        f"标题：{title}\n"
+        f"字幕：\n{body}\n"
+        '只输出 JSON：{"summary": "...", "points": [{"text": "...", "t": "mm:ss"}]}'
+    )
+
+
+def build_prompt(result: T0Result, title: str, style: str) -> str:  # 兼容旧接口
+    points = "\n".join(f"[{index}] {point.text}" for index, point in enumerate(result.points))
+    return (
+        "只能使用下面要点里的事实，不得编造；输出 JSON。\n"
+        f"标题：{title}\n一句话：{result.one_liner}\n要点：\n{points}\n"
+        f"风格：{style}"
+    )
+
+
+def _call(prompt: str, model: str, timeout: float) -> dict:
     payload = {
         "model": model,
         "prompt": prompt,
         "stream": False,
         "format": "json",
-        "options": {"temperature": 0.2},
+        "options": {"temperature": 0.2, "num_ctx": 8192},
     }
     try:
         response = httpx.post(f"{ollama_url()}/api/generate", json=payload, timeout=timeout)
         response.raise_for_status()
-        data = response.json()
+        return response.json()
     except Exception as exc:
         raise T1Unavailable(str(exc)) from exc
-    return _apply(_parse(data.get("response", "")), result)
 
 
-def build_prompt(result: T0Result, title: str, style: str) -> str:
-    points = "\n".join(f"[{index}] {point.text}" for index, point in enumerate(result.points))
-    limitations = "；".join(result.limitations) or "无"
-    style_rule = {
-        "brief": "brief：一句话结论 ≤60 字，3–5 条要点，每条 ≤40 字。",
-        "standard": "standard：一句话结论 ≤60 字，3–7 条要点，每条 ≤90 字。",
-    }.get(style, "保持简洁。")
-    return (
-        "你在改写一份中文内容摘要，只能使用下面「候选要点」里的事实。\n"
-        "规则：不得添加原文没有的事实；不得编造链接或数字；保留专有名词；不要写“本文介绍了”“希望对你有帮助”。\n"
-        f"风格：{style_rule}\n"
-        f"标题：{title}\n"
-        f"一句话结论：{result.one_liner}\n"
-        f"候选要点：\n{points}\n"
-        f"已知局限：{limitations}\n"
-        '只输出 JSON，格式：{"one_liner": "...", "points": [{"i": 0, "text": "..."}], '
-        '"limitations": ["..."], "keywords": ["..."]}'
-    )
-
-
-def _parse(raw: str) -> dict:
-    text = (raw or "").strip()
+def _parse_map(data: dict) -> dict:
+    raw = data.get("response", "")
+    if not isinstance(raw, str) or not raw.strip():
+        raise T1Unavailable("模型返回为空")
+    text = raw.strip()
     if text.startswith("```"):
-        lines = [line for line in text.splitlines() if not line.strip().startswith("```")]
-        text = "\n".join(lines)
+        text = "\n".join(line for line in text.splitlines() if not line.strip().startswith("```"))
     try:
-        data = json.loads(text)
+        parsed = json.loads(text)
     except json.JSONDecodeError as exc:
         raise T1Unavailable(f"模型输出不是合法 JSON：{exc}") from exc
-    if not isinstance(data, dict):
+    if not isinstance(parsed, dict):
         raise T1Unavailable("模型输出不是 JSON 对象")
-    return data
 
-
-def _apply(data: dict, result: T0Result) -> T0Result:
-    one_liner = str(data.get("one_liner") or "").strip()
-    if not one_liner:
-        raise T1Unavailable("缺少 one_liner")
-
-    raw_points = data.get("points")
-    if not isinstance(raw_points, list) or not raw_points:
-        raise T1Unavailable("缺少 points")
-    points: list[Point] = []
-    for raw in raw_points[:MAX_POINTS]:
-        if not isinstance(raw, dict):
+    points: list[dict] = []
+    for raw_point in parsed.get("points", [])[:MAX_POINTS_PER_CHUNK]:
+        if isinstance(raw_point, str):
+            raw_point = {"text": raw_point}
+        if not isinstance(raw_point, dict):
             continue
-        try:
-            index = int(raw.get("i", -1))
-        except (TypeError, ValueError):
+        point_text = str(raw_point.get("text") or "").strip()
+        if not point_text or len(point_text) > 120:
             continue
-        text = str(raw.get("text") or "").strip()
-        if not 0 <= index < len(result.points) or not text or len(text) > MAX_POINT_CHARS:
-            continue
-        source = result.points[index]
-        points.append(Point(text=text, ts=source.ts, ts_ms=source.ts_ms, score=source.score))
-    if not points:
-        raise T1Unavailable("points 全部不合法")
+        points.append({"text": point_text, "ts_ms": _parse_ts(raw_point.get("t"))})
+    summary = str(parsed.get("summary") or "").strip()
+    return {"summary": summary, "points": points}
 
-    limitations = [
-        str(item).strip() for item in data.get("limitations", []) if str(item).strip()
-    ][:3]
-    keywords = [
-        str(item).strip() for item in data.get("keywords", []) if str(item).strip()
-    ][:5]
-    return replace(
-        result,
-        one_liner=one_liner,
-        points=points,
-        limitations=limitations or result.limitations,
-        keywords=keywords or result.keywords,
-    )
+
+def _parse_ts(value: object) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return int(value * 1000) if value < 100_000 else int(value)
+    match = _TS.search(str(value))
+    if not match:
+        return None
+    first, second, third = match.groups()
+    if third is None:
+        return (int(first) * 60 + int(second)) * 1000
+    return (int(first) * 3600 + int(second) * 60 + int(third)) * 1000
+
+
+# -- 分块 / 合并 -----------------------------------------------------------
+def _timestamped_lines(text: str, segments: list[Segment] | None) -> list[tuple[int | None, str]]:
+    lines: list[tuple[int | None, str]] = []
+    if segments:
+        for segment in segments:
+            sentence = " ".join(segment.text.split())
+            if sentence:
+                lines.append((segment.start_ms, sentence))
+        return lines
+    for sentence in split_sentences(text):
+        lines.append((None, sentence))
+    return lines
+
+
+def _chunk_lines(lines: list[tuple[int | None, str]], max_calls: int) -> list[dict]:
+    total = sum(len(line) + 1 for _, line in lines)
+    if total == 0:
+        raise T1Unavailable("没有可提炼的文本")
+    calls = max(1, min(max_calls, 4))
+    size = min(CHUNK_CHARS, max(1200, -(-total // calls)))
+    chunks: list[dict] = []
+    current: list[str] = []
+    current_len = 0
+    start_ms = lines[0][0] if lines else None
+    for ts_ms, line in lines:
+        rendered = f"[{_clock(ts_ms)}] {line}" if ts_ms is not None else line
+        if current and current_len + len(rendered) + 1 > size:
+            chunks.append({"lines": current, "start_ms": start_ms})
+            current = []
+            current_len = 0
+            start_ms = ts_ms
+        current.append(rendered)
+        current_len += len(rendered) + 1
+    if current:
+        chunks.append({"lines": current, "start_ms": start_ms})
+    return chunks[:calls]
+
+
+def _merge_points(points: list[tuple[str, int | None]], limit: int) -> list[Point]:
+    merged: list[Point] = []
+    seen: set[str] = set()
+    for text, ts_ms in points:
+        key = _PUNCT.sub("", text)
+        if not key or key in seen:
+            continue
+        if any(_similar(text, point.text) for point in merged):
+            continue
+        seen.add(key)
+        merged.append(
+            Point(
+                text=truncate(text, 90),
+                ts=f"[{_clock(ts_ms)}]" if ts_ms is not None else "",
+                ts_ms=ts_ms,
+            )
+        )
+        if len(merged) >= limit:
+            break
+    return merged
+
+
+def _similar(a: str, b: str) -> bool:
+    sa, sb = set(_PUNCT.sub("", a)), set(_PUNCT.sub("", b))
+    if not sa or not sb:
+        return False
+    return len(sa & sb) / len(sa | sb) > 0.8
+
+
+def _one_liner(sections: list[Section], points: list[Point], base: T0Result) -> str:
+    if sections:
+        first = split_sentences(sections[0].text)
+        if first:
+            return truncate(first[0], 60)
+    if points:
+        return truncate(points[0].text, 60)
+    return base.one_liner
+
+
+def _clock(ms: int | None) -> str:
+    if ms is None:
+        return "00:00"
+    seconds = ms // 1000
+    hours, rem = divmod(seconds, 3600)
+    minutes, sec = divmod(rem, 60)
+    return f"{hours:02d}:{minutes:02d}:{sec:02d}" if hours else f"{minutes:02d}:{sec:02d}"
+
+
+def _label(ms: int | None) -> str:
+    return f"[{_clock(ms)}]"

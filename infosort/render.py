@@ -104,6 +104,7 @@ def render_item(
         "author_suffix": f" · {item['author']}" if item["author"] else "",
         "duration": _duration_text(item["duration_sec"]),
         "model": model,
+        "engine": "T0 抽取式" if model == "none" else "T1 本地模型",
         "created_at": local_display(created),
     }
     body = _render(template, base_context, points, sections)
