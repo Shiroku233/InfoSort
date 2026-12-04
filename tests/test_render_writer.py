@@ -1,0 +1,71 @@
+﻿from __future__ import annotations
+
+from pathlib import Path
+
+from infosort import importers
+from infosort.db import Db
+from infosort.ingest import ingest
+from infosort.render import render_item
+from infosort.summarize import summarize
+from infosort.writer import build_filename, write_markdown
+
+
+def _prepare(data_root: Path, bili_json: Path):
+    db = Db(data_root / "infosort.db")
+    ingest(db, importers.load(bili_json), bili_json)
+    item = db.list_items()[0]
+    text_row = db.get_text(item["id"])
+    return db, item, text_row["text"] if text_row else ""
+
+
+def test_render_standard_contains_frontmatter_and_sections(data_root: Path, bili_json: Path) -> None:
+    db, item, text = _prepare(data_root, bili_json)
+    try:
+        summary = summarize(item["title"], text, None, "standard")
+        md = render_item(item, summary, style="standard", tags=summary.keywords[:3])
+        assert md.startswith("---")
+        for key in ("infosort_id:", "source:", "source_url:", "summary_style: standard", "model: none"):
+            assert key in md
+        assert "## 核心要点" in md
+        assert "T0 抽取式" in md
+        assert md.endswith("\n")
+    finally:
+        db.close()
+
+
+def test_render_brief(data_root: Path, bili_json: Path) -> None:
+    db, item, text = _prepare(data_root, bili_json)
+    try:
+        md = render_item(item, summarize(item["title"], text, None, "brief"), style="brief")
+        assert "**适合**" in md
+        assert "**局限**" in md
+    finally:
+        db.close()
+
+
+def test_writer_never_overwrites(data_root: Path, bili_json: Path, work_dir: Path) -> None:
+    db, item, text = _prepare(data_root, bili_json)
+    try:
+        summary = summarize(item["title"], text, None, "standard")
+        md = render_item(item, summary, style="standard")
+        out = work_dir / "out"
+        first = write_markdown(out, item, md)
+        second = write_markdown(out, item, md)
+        third = write_markdown(out, item, md)
+        assert first.exists() and second.exists() and third.exists()
+        assert second.name.endswith(".new.md")
+        assert third.name.endswith(".new-2.md")
+        assert first.read_text(encoding="utf-8") == md
+    finally:
+        db.close()
+
+
+def test_filename_rules(data_root: Path, bili_json: Path) -> None:
+    db, item, _ = _prepare(data_root, bili_json)
+    try:
+        name = build_filename(item)
+        assert name.endswith(".md")
+        assert f"[{item['platform']}-" in name
+        assert item["title"][:4] in name
+    finally:
+        db.close()

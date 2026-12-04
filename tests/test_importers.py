@@ -1,0 +1,93 @@
+﻿from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from infosort import importers
+
+
+def test_bili_json_aliases_and_nested(bili_json: Path) -> None:
+    result = importers.load(bili_json)
+    assert len(result.items) == 2
+    first, second = result.items
+    assert first.platform == "bilibili"
+    assert first.title.startswith("如何设计")
+    assert first.duration_sec == 1234
+    assert first.url == "https://www.bilibili.com/video/BV1xx411c7mD"
+    assert first.author == "示例UP"
+    assert first.collection == "信息管理"
+    assert second.duration_sec == 605
+    assert "spm_id_from" not in second.url
+
+
+def test_bili_csv(bili_csv: Path) -> None:
+    result = importers.load(bili_csv)
+    assert len(result.items) == 2
+    assert result.items[0].duration_sec == 720
+    assert result.items[1].duration_sec == 330
+    assert result.items[0].collection == "收藏夹A"
+
+
+def test_ytdlp_folder_with_and_without_subtitles(ytdlp_dir: Path) -> None:
+    result = importers.load(ytdlp_dir)
+    assert len(result.items) == 2
+    with_subs = next(i for i in result.items if i.title == "示例视频")
+    without = next(i for i in result.items if i.title == "无字幕视频")
+    assert with_subs.platform == "bilibili"
+    assert with_subs.duration_sec == 1234
+    assert len(with_subs.segments) == 2
+    assert "淘汰规则" in with_subs.content
+    assert with_subs.lang == "zh-Hans"
+    assert without.content == ""
+    assert without.content_type == "none"
+
+
+def test_markdown_frontmatter_and_heading_fallback(md_dir: Path) -> None:
+    result = importers.load(md_dir)
+    assert len(result.items) == 2
+    first = next(i for i in result.items if i.title.startswith("知乎回答"))
+    assert first.platform == "zhihu"
+    assert first.author == "示例作者"
+    assert "信息管理的关键" in first.content
+    fallback = next(i for i in result.items if i.title.startswith("一篇"))
+    assert fallback.title == "一篇没有 frontmatter 的文章"
+
+
+def test_generic_json_contract(work_dir: Path) -> None:
+    path = work_dir / "generic.json"
+    path.write_text(
+        json.dumps(
+            {
+                "platform": "bilibili",
+                "source_tool": "BiliShelf",
+                "items": [
+                    {
+                        "platform_item_id": "BV1cc411c7mI",
+                        "url": "https://www.bilibili.com/video/BV1cc411c7mI",
+                        "title": "契约格式条目",
+                        "author": "作者",
+                        "duration_sec": 600,
+                        "collection": "测试",
+                        "content": "字幕文本",
+                        "content_type": "subtitle",
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    result = importers.load(path)
+    assert len(result.items) == 1
+    item = result.items[0]
+    assert item.platform == "bilibili"
+    assert item.content_type == "subtitle"
+    assert item.duration_sec == 600
+
+
+def test_unknown_file_type_is_warned(work_dir: Path) -> None:
+    path = work_dir / "x.pdf"
+    path.write_text("x", encoding="utf-8")
+    result = importers.load(path)
+    assert result.items == []
+    assert result.warnings

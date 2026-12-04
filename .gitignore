@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.uv-cache/
+.pytest_cache/
+.test-tmp/
+.ruff_cache/
+.mypy_cache/
+
+# 运行数据（对应 docs/05 的 data_root，默认 %LOCALAPPDATA%\InfoSort）
+data/
+output/
+.demo/
+*.db
+*.db-wal
+*.db-shm
+
+# 私有样本：真实收藏数据不入库
+fixtures/private/
+fixtures/**/*.local.*
+
+# 前端
+node_modules/
+frontend/dist/

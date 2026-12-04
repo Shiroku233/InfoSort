@@ -1,0 +1,35 @@
+# {{ theme }} · 小批量摘要
+
+> {{ one_liner }}
+
+## 这批的 5 个要点
+
+{% for point in points -%}
+{{ point }}
+{% endfor %}
+
+## 主题归纳
+
+{% for theme_line in themes -%}
+{{ theme_line }}
+{% endfor %}
+
+## 分歧/空白
+
+{% for gap in gaps -%}
+- {{ gap }}
+{% endfor %}
+
+## 建议先看
+
+{% for suggestion in suggestions -%}
+- {{ suggestion }}
+{% endfor %}
+
+## 清单
+
+| 标题 | 平台 | 时长 | 一句话 |
+|---|---|---|---|
+{% for row in table -%}
+{{ row }}
+{% endfor %}

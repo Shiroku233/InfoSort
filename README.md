@@ -1,0 +1,116 @@
+# InfoSort
+
+> **把已经收藏的视频/文章，变成可编辑、可检索、可引用的 Markdown 摘要。**
+>
+> InfoSort 不采集内容：它只导入你用现有开源工具导出的文件，做轻量提炼，写出 `.md`。
+
+**状态**：v0.4 已开工（2026-12-04）。文档与约定冻结；v0.1 代码骨架跑通（导入 / 库 / 限制 / T0 / CLI），Web UI 与打包未开始。
+**一句话**：**不做采集器，做采集器的下游；不追求全自动，追求“选中的内容真的被消化”。**
+
+---
+
+## 1. 先看结论
+
+1. **采集交给现有工具。** B 站用 BiliShelf / BilibiliHistoryFetcher / yt-dlp，小红书/知乎用 Obsidian Source Sync 等；InfoSort 只读导出文件。这样法律边界更清楚，工程也小一个量级。[可行性与风险](docs/02-feasibility-and-risks.md)
+2. **AI 尽量轻。** 默认 T0 抽取式摘要（零模型、零费用）；想要更顺的改写，再开 T1 本地小模型（1.5B–7B，Ollama）。不接云、不做 Agent、不做向量库。[技术栈](docs/04-tech-stack.md)
+3. **只出 Markdown。** 不做 Word/PDF/Notion；生成的文件在 Obsidian/任意编辑器里可直接改。[笔记规范](docs/06-note-and-output-spec.md)
+4. **单视频是主打。** 1 条 → 1 份 `standard`/`brief`；多条只做 5–20 条的 `digest`，不做 500 条一键全自动。
+5. **限制是核心功能。** 单条 ≤90 分钟、单次 ≤20 条/≤120 分钟、单条 ≤24k 字、T1 调用上限；超限必须确认；长网课按分 P/章节。[数据约定](docs/05-data-and-file-conventions.md)
+6. **只做 Windows 本地，开源不商业化。** 先自用，再逐步开源；不做 Mac/Linux/NAS/移动端；保留以后加移动端只读的接口。
+7. **先验证 T0 够不够。** 用 20 条真实收藏跑抽取式摘要；如果够用，就不必上模型。Phase 0 一周即可判断。
+
+---
+
+## 2. 文档索引
+
+| 文档 | 内容 | 什么时候读 |
+|---|---|---|
+| [00 愿景与范围](docs/00-vision-and-scope.md) | 问题、定位、原则、旅程、版本边界 | 先读，统一“为什么做” |
+| [01 市场调研](docs/01-market-research.md) | 市场分层、案例、能力矩阵、机会缺口 | 判断“站在哪” |
+| [02 可行性与风险](docs/02-feasibility-and-risks.md) | 采集/法律边界、成本、限制、Go/No-Go | 判断“能不能做” |
+| [03 系统架构](docs/03-architecture.md) | 导入/选择/限制/提炼/输出、外部工具契约 | 判断“怎么搭” |
+| [04 技术栈](docs/04-tech-stack.md) | Python/SQLite/React/T0/T1、不用的东西 | 判断“用什么搭” |
+| [05 数据与文件约定](docs/05-data-and-file-conventions.md) | ID、实体、目录、frontmatter、限制、导入契约 | 开工前冻结 |
+| [06 笔记与输出规范](docs/06-note-and-output-spec.md) | brief/standard/digest、引用、质量 rubric | 决定“输出长什么样” |
+| [07 轻量提炼设计](docs/07-summarizer-design.md) | T0 抽取、T1 本地模型、分块、校验、防注入 | 决定“AI 怎么干活” |
+| [08 路线图与 MVP](docs/08-roadmap-and-mvp.md) | Phase 0、3–4 周 MVP、验收、开源清单 | 决定“先做什么” |
+| [09 最终决策与执行参数](docs/09-decisions-and-open-questions.md) | 已定决策、工具链、默认参数、执行顺序 | 执行前必读 |
+| [10 执行交接（一页纸）](docs/10-execution-handoff.md) | 工具链命令、最小功能、验收、不要做什么 | 直接交给执行者 |
+| [附录：资料来源](docs/appendix-sources.md) | 引用链接与访问日期 | 查证时用 |
+
+**三条阅读路径**
+
+- 10 分钟：本页 + 00 的「定位/原则」+ 02 的「法律边界」。
+- 30 分钟：03 的「架构图」+ 05 的「限制」+ 06 的「模板」。
+- 准备开工：05 + 06 + 07 + 08，先冻结导入格式、限制和模板。
+
+---
+
+## 3. 约定速览
+
+| 项 | 约定 |
+|---|---|
+| 输入 | 用户提供的导出文件夹：JSON/CSV/Markdown/HTML/SRT/VTT |
+| 不做的输入 | 平台登录、Cookie、API 抓取、浏览器扩展 |
+| 内部 ID | `item_id` ULID；`source_ref = platform:kind:id` |
+| 输出 | 只写 `.md`；最小 frontmatter；不覆盖已有文件 |
+| 摘要 | `brief`（150–300 字）/ `standard`（500–1200 字）/ `digest`（多条） |
+| AI | 默认 T0 零模型；T1 本地小模型可选；云 API 不做 |
+| 限制 | 单条 90 分钟、单次 20 条/120 分钟、单条 24k 字、T1 40 次/次 |
+| 长课 | 按分 P/章节选 1–3 段；不默认整课 |
+| 存储 | SQLite + Markdown 文件夹；不存视频/音频 |
+| 开源 | MIT/Apache；不含采集器；不商业化 |
+
+---
+
+## 4. 不做什么（v1 明确排除）
+
+- 不做平台采集/登录/签名/风控；不捆绑任何采集器。
+- 不做 ASR 默认管线（只留“可选单条”接口）。
+- 不做 Agent/多轮问答/自动研究/向量检索。
+- 不做 Word/PDF/Notion/飞书输出。
+- 不做 500 条一键全自动摘要。
+- 不做 Mac/Linux/NAS/移动端/多用户。
+- 不做商业化/托管服务。
+
+---
+
+## 5. 最终参数（已定，无需再问）
+
+- **机器**：Legion Y7000 IRX10，i7-14650HX（16C/24T）+ RTX 5060 8GB；Windows。
+- **采集工具**：BiliShelf（B 站收藏，JSON/CSV）+ yt-dlp（单视频信息/字幕）+ MarkDownload（知乎/网页 md）。
+- **AI**：默认 T0；T1 默认 Qwen2.5-3B，7B Q4 可选。
+- **默认输出**：单条 `standard`；多条 `digest`；只出 md。
+- **默认限制**：单条 90 分钟、单次 20 条/120 分钟、单条 24k 字、T1 40 次/次。
+- **长网课**：按分 P/章节选 1–3 段。
+- **发布**：先自用，再开源；不商业化；只开源 InfoSort，不含采集器。
+
+执行顺序与验收见 [08](docs/08-roadmap-and-mvp.md) 和 [09](docs/09-decisions-and-open-questions.md)。
+
+---
+
+## 6. 调研声明
+
+- 基于 2026-12-04 前的公开资料与产品文档；**未做用户访谈和大规模实测**。
+- 产品/接口/协议会变；引用处给原始链接，关键结论以最新条款为准。
+- 本文不构成法律意见；你使用的采集工具仍受平台协议约束，发布/分享前请自行评估。
+- 竞品评级是“基于公开资料的主观判断”，不是实测。
+
+---
+
+## 7. 本地运行（v0.1 骨架）
+
+```powershell
+uv sync                        # 依赖（Python 3.12，由 uv 管理；见 docs/11）
+uv run python -m pytest        # 导入器 / 限制 / T0 / 写出 测试
+uv run python -m infosort import .demo\samples
+uv run python -m infosort list
+uv run python -m infosort summarize --ids <id> --style standard
+uv run python -m infosort summarize --ids <id> --style digest --theme 信息管理
+```
+
+- 数据目录默认 `%LOCALAPPDATA%\InfoSort`，可用 `INFOSORT_DATA_ROOT` 覆盖；输出在 `<数据目录>\output\<日期>\`。
+- 文件名 `YYYY-MM-DD - 标题 [平台-短id].md`；已存在则写 `.new.md`，不覆盖（docs/05 §6）。
+- 测试样本是合成的（`tests/conftest.py`）；**真实 BiliShelf/yt-dlp 导出样本仍需你提供**，用于校对实际字段。
+- 备份/迁移：复制 `infosort.db` + `output/`。
+- 当前限制：T1（Ollama）未接，`--t1` 只做计数与拦截；Web UI 未开始。

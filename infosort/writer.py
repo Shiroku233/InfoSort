@@ -1,0 +1,44 @@
+"""Markdown 写出：文件名规则 + 不覆盖（docs/05 §6）。"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+from .ids import short_id
+from .text import sanitize_filename
+from .timeutil import date_stamp
+
+
+def build_filename(item: sqlite3.Row, day: str | None = None) -> str:
+    date_part = day or date_stamp(item["published_at"] or item["imported_at"])
+    safe_title = sanitize_filename(item["title"] or "无标题")
+    return f"{date_part} - {safe_title} [{item['platform']}-{short_id(item['id'])}].md"
+
+
+def write_markdown(
+    output_root: str | Path,
+    item: sqlite3.Row,
+    content: str,
+    day: str | None = None,
+) -> Path:
+    """写入 <output>/<YYYY-MM-DD>/<name>.md；已存在则生成 .new.md，绝不覆盖。"""
+    date_part = day or date_stamp(item["published_at"] or item["imported_at"])
+    target_dir = Path(output_root) / date_part
+    target_dir.mkdir(parents=True, exist_ok=True)
+    path = target_dir / build_filename(item, date_part)
+    path = _unique_path(path)
+    path.write_text(content, encoding="utf-8", newline="\n")
+    return path
+
+
+def _unique_path(path: Path) -> Path:
+    if not path.exists():
+        return path
+    stem, suffix = path.stem, path.suffix
+    candidate = path.with_name(f"{stem}.new{suffix}")
+    counter = 2
+    while candidate.exists():
+        candidate = path.with_name(f"{stem}.new-{counter}{suffix}")
+        counter += 1
+    return candidate

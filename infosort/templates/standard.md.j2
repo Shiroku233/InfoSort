@@ -1,0 +1,36 @@
+# {{ title }}
+
+> {{ one_liner }}
+
+## 核心要点
+
+{% for point in points -%}
+- {{ point }}
+{% endfor %}
+
+{% if sections -%}
+## 关键内容
+
+{% for section in sections -%}
+### {{ section.label }}
+{{ section.text }}
+
+{% endfor -%}
+{% endif -%}
+{% if quote_text -%}
+## 值得记下的原话
+
+> {{ quote_text }}
+
+{% endif -%}
+## 局限/疑问
+
+{% for limitation in limitations -%}
+- {{ limitation }}
+{% endfor %}
+
+## 来源
+
+- 原文：{{ source_url }}
+- 作者：{{ author or "未知" }} · 时长：{{ duration }}
+- 生成：{{ model }}（T0 抽取式） · {{ created_at }}
