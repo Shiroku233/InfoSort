@@ -71,6 +71,24 @@ def test_filename_rules(data_root: Path, bili_json: Path) -> None:
         db.close()
 
 
+def test_bilibili_timestamps_are_clickable(data_root: Path, bili_json: Path) -> None:
+    from infosort.subtitles import Segment
+
+    db, item, _ = _prepare(data_root, bili_json)
+    try:
+        segments = [
+            Segment(25_000, 30_000, "因此你需要把信息出口做成固定节奏。"),
+            Segment(90_000, 95_000, "所以每周只处理 5 条高价值内容。"),
+        ]
+        summary = summarize(item["title"], " ".join(s.text for s in segments), segments)
+        md = render_item(item, summary, style="standard")
+        assert "?t=25" in md
+        assert "[[00:25]](" in md
+        assert "bilibili.com/video/BV1xx411c7mD" in md
+    finally:
+        db.close()
+
+
 def test_standard_output_respects_length_limit(data_root: Path, bili_json: Path) -> None:
     db, item, _ = _prepare(data_root, bili_json)
     try:

@@ -114,7 +114,7 @@ def _apply(data: dict, result: T0Result) -> T0Result:
         if not 0 <= index < len(result.points) or not text or len(text) > MAX_POINT_CHARS:
             continue
         source = result.points[index]
-        points.append(Point(text=text, ts=source.ts, score=source.score))
+        points.append(Point(text=text, ts=source.ts, ts_ms=source.ts_ms, score=source.score))
     if not points:
         raise T1Unavailable("points 全部不合法")
 

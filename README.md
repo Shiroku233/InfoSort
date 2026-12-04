@@ -114,6 +114,7 @@ uv run python -m infosort summarize --ids <id> --style digest --theme 信息管�
 
 - 数据目录默认 `%LOCALAPPDATA%\InfoSort`，可用 `INFOSORT_DATA_ROOT` 覆盖；输出在 `<数据目录>\output\<日期>\`。
 - 文件名 `YYYY-MM-DD - 标题 [平台-短id].md`；已存在则写 `.new.md`，不覆盖（docs/05 §6）。
+- 有字幕的 B 站条目，时间戳可点击跳回原视频对应秒（`?t=25`）；不下载视频、不存截图。
 - 测试样本是合成的（`tests/conftest.py`）；**真实 BiliShelf/yt-dlp 导出样本仍需你提供**，用于校对实际字段。
 - 备份/迁移：复制 `infosort.db` + `output/`。
 - 当前限制：T1（Ollama）未接，`--t1` 只做计数与拦截；Web UI 未开始。

@@ -72,6 +72,16 @@ def normalize_url(url: str | None) -> str:
     )
 
 
+def timestamp_url(url: str, seconds: int) -> str:
+    """给 B 站链接加 ?t=秒（保留原有参数，替换已有 t）。"""
+    parts = urlsplit(url or "")
+    if not parts.scheme or not parts.netloc:
+        return url or ""
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "t"]
+    query.append(("t", str(int(seconds))))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
+
+
 def detect_platform(url: str | None, explicit: str | None = None) -> str:
     if explicit:
         e = explicit.strip().lower()

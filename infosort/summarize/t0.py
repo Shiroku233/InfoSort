@@ -26,6 +26,7 @@ _PUNCT = re.compile(r"[\s，。！？、；：\"'（）()\[\]【】,.!?;:]+")
 class Point:
     text: str
     ts: str = ""
+    ts_ms: int | None = None
     score: float = 0.0
 
 
@@ -92,8 +93,10 @@ def summarize(
     max_points = MAX_POINTS_BY_STYLE.get(style, 7)
     picked = _pick_diverse(scored, max_points)
     picked.sort(key=lambda item: item[0])
-    points = [Point(text=_point_text(sentence, style), ts=_ts_label(ts), score=score)
-              for _, sentence, ts, score in picked]
+    points = [
+        Point(text=_point_text(sentence, style), ts=_ts_label(ts), ts_ms=ts, score=score)
+        for _, sentence, ts, score in picked
+    ]
 
     one_liner = _one_liner(title, scored[0][1])
     strength = scored[0][3]
@@ -209,7 +212,7 @@ def _sections(pairs: list[tuple[str, int | None]], title: str) -> list[Section]:
 def _quote(scored: list[tuple[int, str, str, float]], one_liner: str) -> Point | None:
     for _, sentence, ts, score in scored:
         if 10 <= len(sentence) <= 80 and score >= 2.0 and sentence not in one_liner:
-            return Point(text=sentence, ts=_ts_label(ts), score=score)
+            return Point(text=sentence, ts=_ts_label(ts), ts_ms=ts, score=score)
     return None
 
 

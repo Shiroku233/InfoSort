@@ -14,6 +14,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from .config import MAX_OUTPUT_CHARS, templates_dir
 from .summarize.t0 import T0Result
+from .text import timestamp_url
 from .timeutil import local_display, to_iso_z, utc_now
 
 _env: Environment | None = None
@@ -84,12 +85,18 @@ def render_item(
 ) -> str:
     created = created_at or to_iso_z(utc_now())
     template = _environment().get_template(f"{style}.md.j2")
-    points = [_with_ts(point.text, point.ts) for point in summary.points]
+    base_url = item["url"] if item["platform"] == "bilibili" else ""
+    points = [_with_ts(point.text, point.ts, point.ts_ms, base_url) for point in summary.points]
     sections = [{"label": section.label, "text": section.text} for section in summary.sections]
+    quote_text = (
+        _with_ts(summary.quote.text, summary.quote.ts, summary.quote.ts_ms, base_url)
+        if summary.quote
+        else ""
+    )
     base_context = {
         "title": item["title"] or "无标题",
         "one_liner": summary.one_liner,
-        "quote_text": _with_ts(summary.quote.text, summary.quote.ts) if summary.quote else "",
+        "quote_text": quote_text,
         "limitations": summary.limitations,
         "platform": item["platform"],
         "source_url": item["url"] or "",
@@ -118,8 +125,13 @@ def _render(template: Any, base: dict, points: list[str], sections: list[dict]) 
     return template.render(**base, points=points, sections=sections)
 
 
-def _with_ts(text: str, ts: str) -> str:
-    return f"{text}（{ts}）" if ts else text
+def _with_ts(text: str, ts: str, ts_ms: int | None = None, base_url: str = "") -> str:
+    if not ts:
+        return text
+    if base_url and ts_ms is not None:
+        label = ts.strip("[]")
+        return f"{text}（[[{label}]]({timestamp_url(base_url, ts_ms // 1000)})）"
+    return f"{text}（{ts}）"
 
 
 def _duration_text(seconds: Any) -> str:
