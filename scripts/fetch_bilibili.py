@@ -113,6 +113,8 @@ def main() -> int:
     args = parser.parse_args()
 
     urls: list[str] = list(args.urls)
+    if args.cookies and not Path(args.cookies).expanduser().exists():
+        raise SystemExit(f"cookies 文件不存在：{args.cookies}（先用浏览器扩展导出）")
     if args.from_json:
         urls += urls_from_bilishelf(args.from_json)
     if args.from_library:
@@ -184,6 +186,12 @@ def main() -> int:
         )
     if failed:
         print("失败的多半是需要登录/被限流，可稍后重试或换视频。")
+        if not args.cookies:
+            print(
+                "提示：如果报「Could not copy Chrome cookie database」，说明浏览器 cookie 读不到"
+                "（新版 Chrome/Edge 的加密限制）。用浏览器扩展导出 cookies.txt，"
+                "再加 --cookies 路径重试。"
+            )
     return 1 if failed else 0
 
 
