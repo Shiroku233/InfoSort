@@ -126,7 +126,9 @@ class Db:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(self.path), timeout=10)
+        # FastAPI 的同步依赖与同步端点可能落在不同线程；连接按请求独占，
+        # 但 SQLite 默认会拒绝跨线程使用，这里放开线程检查。
+        self.conn = sqlite3.connect(str(self.path), timeout=10, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA busy_timeout=10000")
         self.conn.execute("PRAGMA journal_mode=WAL")

@@ -1,10 +1,26 @@
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 from infosort import importers
 from infosort.db import Db
 from infosort.ingest import ingest
+
+
+def test_connection_usable_across_threads(work_dir: Path) -> None:
+    """FastAPI 的同步依赖与端点可能在不同线程执行，连接必须允许跨线程。"""
+    db = Db(work_dir / "cross-thread.db")
+    result: dict[str, int] = {}
+
+    def use() -> None:
+        result["n"] = db.conn.execute("SELECT 1 AS n").fetchone()["n"]
+
+    thread = threading.Thread(target=use)
+    thread.start()
+    thread.join()
+    db.close()
+    assert result["n"] == 1
 
 
 def test_ingest_creates_items_texts_and_search(data_root: Path, bili_json: Path) -> None:
