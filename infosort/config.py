@@ -38,15 +38,48 @@ class Policy:
         return asdict(self)
 
 
+_data_root: Path | None = None
+
+
+def _writable(path: Path) -> bool:
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".write-test"
+        probe.write_text("x", encoding="utf-8")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def reset_data_root_cache() -> None:
+    global _data_root
+    _data_root = None
+
+
 def data_root() -> Path:
-    """默认数据目录：%LOCALAPPDATA%\\InfoSort，可用 INFOSORT_DATA_ROOT 覆盖。"""
+    """数据目录：环境变量优先，否则 %LOCALAPPDATA%\\InfoSort；不可写时自动降级。
+
+    降级顺序：LOCALAPPDATA → 用户主目录 → 程序目录/data（打包后即 _internal 同级）。
+    """
+    global _data_root
+    if _data_root is not None:
+        return _data_root
     env = os.environ.get("INFOSORT_DATA_ROOT")
+    candidates: list[Path] = []
     if env:
-        return Path(env).expanduser()
-    local = os.environ.get("LOCALAPPDATA")
-    if local:
-        return Path(local) / APP_NAME
-    return Path.home() / ".infosort"
+        candidates.append(Path(env).expanduser())
+    else:
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            candidates.append(Path(local) / APP_NAME)
+        candidates.append(Path.home() / APP_NAME)
+        candidates.append(app_base_dir() / "data")
+    for candidate in candidates:
+        if _writable(candidate):
+            _data_root = candidate
+            return candidate
+    raise RuntimeError("找不到可写的数据目录，请设置 INFOSORT_DATA_ROOT")
 
 
 def db_path(root: Path | None = None) -> Path:

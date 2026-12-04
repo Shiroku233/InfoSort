@@ -63,7 +63,16 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     )
 
     def get_db() -> Iterator[Db]:
-        db = Db(db_path(root))
+        try:
+            db = Db(db_path(root))
+        except OSError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"数据目录不可写：{root}（{exc}）。"
+                    "请把环境变量 INFOSORT_DATA_ROOT 指到一个可写目录后重启。"
+                ),
+            ) from exc
         try:
             yield db
         finally:

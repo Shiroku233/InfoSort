@@ -83,12 +83,28 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-  });
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    });
+  } catch {
+    throw new ApiError(
+      0,
+      "连不上本地服务：请确认 InfoSort 还在运行（双击 dist\\InfoSort\\InfoSort.exe，或运行 " +
+        "uv run python -m infosort serve），并且地址栏是 http://127.0.0.1:8765" +
+        "（不要直接双击 frontend/dist/index.html）。",
+      null,
+    );
+  }
   const text = await response.text();
-  const data = text ? JSON.parse(text) : null;
+  let data: { detail?: unknown } | null = null;
+  try {
+    data = text ? (JSON.parse(text) as { detail?: unknown }) : null;
+  } catch {
+    data = { detail: text.slice(0, 300) };
+  }
   if (!response.ok) {
     const detail = data?.detail;
     const message = typeof detail === "string" ? detail : JSON.stringify(detail ?? data);

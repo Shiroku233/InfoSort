@@ -13,7 +13,16 @@ from pathlib import Path
 
 import pytest
 
+from infosort import config
+
 BASE = Path(".test-tmp")
+
+
+@pytest.fixture(autouse=True)
+def _reset_data_root_cache() -> None:
+    config.reset_data_root_cache()
+    yield
+    config.reset_data_root_cache()
 
 
 @pytest.fixture()
