@@ -57,6 +57,23 @@ def _from_v1(root: dict) -> list[ImportedItem]:
         if not isinstance(video, dict):
             continue
         folder_name = folders.get(video_folder.get(video.get("id")))
+        pages = video.get("pages")
+        if isinstance(pages, list) and pages:
+            # 多 P 网课：一 P 一条，避免整门课被当成一条处理
+            base_url = str(video.get("bvidUrl") or "").split("?")[0]
+            for index, page in enumerate(pages, start=1):
+                record = dict(video)
+                part = str(page.get("part") or f"P{index}").strip() if isinstance(page, dict) else f"P{index}"
+                record["title"] = f"{video.get('title', '')} - P{index} {part}".strip()
+                record["bvidUrl"] = f"{base_url}?p={index}"
+                record["bvid"] = f"{video.get('bvid', '')}-p{index}"
+                record["platform_item_id"] = f"{video.get('bvid', '')}-p{index}"
+                if isinstance(page, dict) and page.get("duration"):
+                    record["duration"] = page["duration"]
+                if folder_name:
+                    record["collection"] = folder_name
+                items.append(_from_record(record))
+            continue
         record = dict(video)
         if folder_name:
             record["collection"] = folder_name

@@ -10,6 +10,16 @@ from . import asr
 from .config import db_path, output_dir
 from .db import Db
 
+MAX_MEDIA_SECONDS = 90 * 60
+
+
+def _ensure_duration(seconds: int) -> None:
+    """边界：不处理超过 1.5 小时的视频（网课请按 P 拆成条目）。"""
+    if seconds and seconds > MAX_MEDIA_SECONDS:
+        raise RuntimeError(
+            f"视频约 {seconds // 60} 分钟，超过 90 分钟上限；按边界不处理，请按 P 分段导入"
+        )
+
 
 def find_ytdlp() -> str:
     for candidate in (
@@ -123,6 +133,7 @@ def transcribe_item(
             if result.returncode != 0 or not audio.exists():
                 raise RuntimeError("音频下载失败（可能需要登录或视频失效）")
         prompt = asr.build_initial_prompt(item["title"], description)
+        _ensure_duration(item["duration_sec"] or _probe_duration(audio))
         segments = asr.transcribe(
             audio, model_size=model, language=language, initial_prompt=prompt
         )
@@ -189,6 +200,7 @@ def extract_frames(
             raise RuntimeError("视频下载失败（可能需要登录或视频失效）")
     if not duration:
         duration = _probe_duration(video)
+    _ensure_duration(duration)
     timestamps = frame_timestamps(segments, duration, count)
     if not timestamps:
         video.unlink(missing_ok=True)

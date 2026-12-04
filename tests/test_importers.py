@@ -133,6 +133,39 @@ def test_bilishelf_v1_folders(work_dir: Path) -> None:
     assert item.content_type == "description"
 
 
+def test_bilishelf_v1_pages_split(work_dir: Path) -> None:
+    path = work_dir / "bilishelf-pages.json"
+    path.write_text(
+        json.dumps(
+            {
+                "videos": [
+                    {
+                        "id": 7,
+                        "bvid": "BV1xx411c7mD",
+                        "title": "网课",
+                        "bvidUrl": "https://www.bilibili.com/video/BV1xx411c7mD",
+                        "pages": [
+                            {"part": "第一讲", "duration": 600},
+                            {"part": "第二讲", "duration": 720},
+                        ],
+                    }
+                ],
+                "folders": [],
+                "folderItems": [],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    result = importers.load(path)
+    assert len(result.items) == 2
+    first, second = result.items
+    assert first.title.startswith("网课 - P1")
+    assert first.url.endswith("?p=1")
+    assert first.duration_sec == 600
+    assert second.platform_item_id.endswith("-p2")
+
+
 def test_generic_json_contract(work_dir: Path) -> None:
     path = work_dir / "generic.json"
     path.write_text(

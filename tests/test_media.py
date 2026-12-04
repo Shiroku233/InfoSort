@@ -1,6 +1,14 @@
 """media 的抽帧时间点：有字幕用字幕，无字幕按时长均匀取。"""
 
-from infosort.media import frame_timestamps
+import pytest
+
+from infosort.media import _ensure_duration, frame_timestamps
+
+
+def test_duration_boundary() -> None:
+    _ensure_duration(90 * 60)
+    with pytest.raises(RuntimeError, match="超过 90 分钟"):
+        _ensure_duration(90 * 60 + 1)
 
 
 def test_frame_timestamps_without_segments() -> None:

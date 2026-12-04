@@ -435,6 +435,7 @@ export default function App() {
                 {items.map((item) => {
                   const activeTask = itemTask[item.id] ? tasks[itemTask[item.id]] : undefined;
                   const busy = activeTask?.status === "running";
+                  const tooLong = (item.duration_sec ?? 0) > 90 * 60;
                   const taskText = !activeTask
                     ? ""
                     : busy
@@ -468,16 +469,16 @@ export default function App() {
                       </td>
                       <td className="row-actions">
                         <button
-                          disabled={busy || item.status !== "needs_text"}
+                          disabled={busy || tooLong || item.status !== "needs_text"}
                           onClick={() => void handleMaterial("asr", item)}
-                          title="下载音频并本地转写（需要 yt-dlp 与 faster-whisper）"
+                          title={tooLong ? "超过 90 分钟，按边界不处理" : "下载音频并本地转写（需要 yt-dlp 与 faster-whisper）"}
                         >
                           {item.status === "needs_text" ? "补字幕" : "已有字幕"}
                         </button>
                         <button
-                          disabled={busy || !item.url || item.frames > 0}
+                          disabled={busy || !item.url || item.frames > 0 || tooLong}
                           onClick={() => void handleMaterial("frames", item)}
-                          title="无需字幕：下载低清视频抽 4 张关键画面；生成时插入原文段落"
+                          title={tooLong ? "超过 90 分钟，按边界不处理" : "无需字幕：下载低清视频抽 4 张关键画面；生成时插入原文段落"}
                         >
                           {item.frames > 0 ? `已抽 ${item.frames} 张` : "抽画面"}
                         </button>
@@ -615,7 +616,7 @@ export default function App() {
             <div className="limits">
               <h3>硬限制</h3>
               <ul>
-                <li>单次 ≤20 条、总时长 ≤120 分钟、单条 ≤90 分钟</li>
+                <li>单次 ≤20 条、总时长 ≤120 分钟、单条 ≤90 分钟（超过不处理，网课请按 P 导入）</li>
                 <li>单条正文 ≤24,000 字，分块 ≤6；超长截断提示</li>
                 <li>daily 运行 ≤10 次；T1 ≤40 次/运行</li>
                 <li>输出不覆盖：同名写 .new.md</li>
