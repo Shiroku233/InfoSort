@@ -3,11 +3,12 @@
 
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
 ROOT = Path(SPECPATH)
 
 datas = []
+binaries = []
 for source, target in [
     (ROOT / "infosort" / "templates", "infosort/templates"),
     (ROOT / "frontend" / "dist", "frontend/dist"),
@@ -15,8 +16,24 @@ for source, target in [
     if source.exists():
         datas.append((str(source), target))
 datas += collect_data_files("jieba")
+# 可选 ASR：把 faster-whisper 的 VAD 资源与 ctranslate2/onnxruntime 的 DLL 打进去
+for package in ("faster_whisper", "ctranslate2", "onnxruntime"):
+    try:
+        datas += collect_data_files(package)
+    except Exception:
+        pass
+    try:
+        binaries += collect_dynamic_libs(package)
+    except Exception:
+        pass
 
 hiddenimports = [
+    "faster_whisper",
+    "ctranslate2",
+    "av",
+    "onnxruntime",
+    "tokenizers",
+    "huggingface_hub",
     "uvicorn.logging",
     "uvicorn.loops",
     "uvicorn.loops.auto",
@@ -35,7 +52,7 @@ hiddenimports = [
 a = Analysis(
     [str(ROOT / "packaging" / "launcher.py")],
     pathex=[str(ROOT)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

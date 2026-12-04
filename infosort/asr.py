@@ -177,6 +177,16 @@ def _is_cuda_error(exc: Exception) -> bool:
     return any(token in text for token in ("cublas", "cudnn", "cuda", "gpu"))
 
 
+def _vad_asset_available() -> bool:
+    try:
+        import faster_whisper
+
+        assets = Path(faster_whisper.__file__).parent / "assets"
+        return any(assets.glob("silero_vad*.onnx"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def transcribe(
     media: str | Path,
     *,
@@ -194,6 +204,9 @@ def transcribe(
         raise AsrUnavailable(f"文件不存在：{path}")
     model = _load(model_size or asr_model(), Path(download_root) if download_root else asr_dir())
     audio = _decode_audio(path)
+    use_vad = vad_filter and _vad_asset_available()
+    if vad_filter and not use_vad:
+        logger.warning("VAD 模型未打包/缺失，本次关闭 vad_filter 继续转写")
 
     def run(active_model: Any) -> list[Segment]:
         if initial_prompt:
@@ -205,7 +218,7 @@ def transcribe(
         segments, _info = active_model.transcribe(
             audio,
             language=language or None,
-            vad_filter=vad_filter,
+            vad_filter=use_vad,
             beam_size=5,
             initial_prompt=prompt,
         )

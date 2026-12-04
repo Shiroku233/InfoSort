@@ -34,6 +34,57 @@ def find_ffmpeg() -> str:
     raise RuntimeError("找不到 ffmpeg")
 
 
+def find_ffprobe() -> str:
+    found = shutil.which("ffprobe")
+    if found:
+        return found
+    for candidate in (
+        Path(r"E:\DevTools\Build\scoop\shims\ffprobe.exe"),
+        Path(r"E:\DevTools\Build\scoop\apps\ffmpeg\current\bin\ffprobe.exe"),
+    ):
+        if candidate.exists():
+            return str(candidate)
+    return ""
+
+
+def _probe_duration(video: Path) -> int:
+    """没有字幕时用视频时长兜底，返回秒；失败返回 0。"""
+    ffprobe = find_ffprobe()
+    if not ffprobe:
+        return 0
+    result = subprocess.run(
+        [
+            ffprobe, "-v", "error", "-show_entries", "format=duration",
+            "-of", "default=nw=1:nk=1", str(video),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    try:
+        return int(float(result.stdout.strip()))
+    except (TypeError, ValueError):
+        return 0
+
+
+def frame_timestamps(segments: list[dict], duration: int, count: int) -> list[int]:
+    """优先用字幕时间点；没有字幕就按时长均匀取点。"""
+    count = max(2, min(int(count), 12))
+    if segments:
+        duration = duration or (segments[-1]["end_ms"] or segments[-1]["start_ms"]) // 1000
+        stamps: list[int] = []
+        for index in range(count):
+            target = int(duration * ((index + 0.5) / count))
+            nearest = min(
+                segments, key=lambda seg: abs((seg["start_ms"] or 0) // 1000 - target)
+            )
+            stamps.append((nearest["start_ms"] or 0) // 1000)
+        return stamps
+    if duration <= 0:
+        return []
+    return [max(0, int(duration * ((index + 0.5) / count))) for index in range(count)]
+
+
 def _media_dir(root: Path) -> Path:
     path = Path(root) / "tmp" / "media"
     path.mkdir(parents=True, exist_ok=True)
@@ -106,20 +157,14 @@ def extract_frames(
         if item is None:
             raise RuntimeError("条目不存在")
         segments = db.get_segments(item_id)
-        if not segments:
-            raise RuntimeError("还没有字幕：先补 ASR")
-        duration = segments[-1]["end_ms"] or segments[-1]["start_ms"]
         stored = db.get_setting("output_dir")
         out_root = Path(stored) if stored else output_dir(root)
+        duration = item["duration_sec"] or 0
     finally:
         db.close()
 
-    count = max(2, min(int(count), 12))
-    timestamps: list[int] = []
-    for index in range(count):
-        target = int(duration * ((index + 0.5) / count) / 1000)
-        nearest = min(segments, key=lambda seg: abs((seg["start_ms"] or 0) // 1000 - target))
-        timestamps.append((nearest["start_ms"] or 0) // 1000)
+    if not item["url"]:
+        raise RuntimeError("条目没有视频地址，无法抽画面")
 
     sid = item_id[-8:].lower()
     assets = out_root / "assets" / sid
@@ -142,6 +187,12 @@ def extract_frames(
         )
         if result.returncode != 0 or not video.exists():
             raise RuntimeError("视频下载失败（可能需要登录或视频失效）")
+    if not duration:
+        duration = _probe_duration(video)
+    timestamps = frame_timestamps(segments, duration, count)
+    if not timestamps:
+        video.unlink(missing_ok=True)
+        raise RuntimeError("读不出视频时长，无法抽画面")
     ffmpeg = find_ffmpeg()
     written = 0
     for seconds in timestamps:

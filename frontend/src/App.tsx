@@ -465,12 +465,11 @@ export default function App() {
                       </button>
                       <button
                         disabled={
-                          item.chars === 0 ||
-                          item.status === "needs_text" ||
+                          !item.url ||
                           Boolean(itemTask[item.id] && tasks[itemTask[item.id]]?.status === "running")
                         }
                         onClick={() => void handleMaterial("frames", item)}
-                        title="下载低清视频并抽取 4 张关键画面，重新生成时插入原文段落"
+                        title="无需字幕：下载低清视频按时长抽 4 张关键画面；生成时插入原文段落（没字幕则单独成节）"
                       >
                         抽画面
                       </button>
