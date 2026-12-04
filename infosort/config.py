@@ -113,3 +113,16 @@ def ollama_url() -> str:
 def t1_model() -> str:
     """T1 默认模型（3B；7B 可用 INFOSORT_T1_MODEL 覆盖）。"""
     return os.environ.get("INFOSORT_T1_MODEL", "qwen2.5:3b")
+
+
+def asr_model() -> str:
+    """ASR 默认模型尺寸（medium；small/base 可用 INFOSORT_ASR_MODEL 覆盖）。"""
+    return os.environ.get("INFOSORT_ASR_MODEL", "medium")
+
+
+def asr_dir() -> Path:
+    """ASR 模型缓存目录（默认用户缓存；可用 INFOSORT_ASR_DIR 指到 DevTools）。"""
+    env = os.environ.get("INFOSORT_ASR_DIR")
+    if env:
+        return Path(env).expanduser()
+    return Path.home() / ".cache" / "infosort" / "whisper"

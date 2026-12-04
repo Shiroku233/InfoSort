@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, importers, log, maintenance
-from .config import Policy, data_root, db_path, output_dir, t1_model
+from .config import Policy, asr_model, data_root, db_path, output_dir, t1_model
 from .db import Db
 from .ingest import ingest
 from .policy import PolicyError
@@ -42,6 +42,7 @@ def main(argv: list[str] | None = None) -> int:
         "stats": _cmd_stats,
         "backup": _cmd_backup,
         "doctor": _cmd_doctor,
+        "asr": _cmd_asr,
         "serve": _cmd_serve,
     }[args.command]
     try:
@@ -95,6 +96,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_backup.add_argument("--keep", type=int, default=7, help="保留最近 N 份（默认 7）")
 
     sub.add_parser("doctor", help="环境自检（Python/数据库/模板/UI/Ollama）")
+
+    p_asr = sub.add_parser("asr", help="本地 ASR：音频/视频 → 字幕（可选，需 uv sync --extra asr）")
+    p_asr.add_argument("media", help="本地音频/视频文件")
+    p_asr.add_argument("--item", help="把结果写回该条目（id 或短后缀）")
+    p_asr.add_argument("--lang", default="zh", help="语言（默认 zh）")
+    p_asr.add_argument("--model", help="模型尺寸（默认 medium，可用 INFOSORT_ASR_MODEL 覆盖）")
+    p_asr.add_argument("--out-srt", help="同时写出 .srt 文件")
 
     p_serve = sub.add_parser("serve", help="启动本地 Web/API（127.0.0.1）")
     p_serve.add_argument("--host", default="127.0.0.1")
@@ -265,6 +273,43 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     else:
         print("自检通过（warn 项不影响使用）。")
     return code
+
+
+def _cmd_asr(args: argparse.Namespace) -> int:
+    from . import asr
+
+    try:
+        segments = asr.transcribe(Path(args.media), model_size=args.model, language=args.lang)
+    except asr.AsrUnavailable as exc:
+        print(f"ASR 不可用：{exc}")
+        return 1
+    text = asr.segments_to_text(segments)
+    print(f"识别完成：{len(segments)} 段，{len(text)} 字（模型 {args.model or asr_model()}）")
+    if args.out_srt:
+        target = Path(args.out_srt)
+        target.write_text(asr.to_srt(segments), encoding="utf-8")
+        print(f"SRT：{target}")
+    if args.item:
+        with _open_db(args) as db:
+            item = _resolve(db, args.item)
+            if item is None:
+                print(f"找不到条目：{args.item}")
+                return 1
+            db.set_text(item["id"], "subtitle", text, args.lang)
+            db.add_segments(item["id"], segments)
+            db.conn.execute(
+                "UPDATE items SET status='ready', content_type='subtitle' WHERE id=?",
+                (item["id"],),
+            )
+            db.conn.commit()
+            db.index_item(item["id"], item["title"], text)
+            print(f"已写回条目：{item['id']}（状态 ready，{len(segments)} 段字幕）")
+        return 0
+    for segment in segments[:20]:
+        print(f"[{human_duration(segment.start_ms // 1000)}] {segment.text}")
+    if len(segments) > 20:
+        print(f"… 还有 {len(segments) - 20} 段（可加 --out-srt 导出）")
+    return 0
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:

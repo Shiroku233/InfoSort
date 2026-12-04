@@ -165,6 +165,20 @@ uv run python -m infosort summarize --ids <id> --t1
 - 只连 `127.0.0.1:11434`；模型可用 `INFOSORT_T1_MODEL` 覆盖（默认 `qwen2.5:3b`），Web UI 设置页有开关。
 - 单次 T1 调用上限仍由 policy 控制（≤40 次/运行，4 次/条）；digest 暂只汇总 T0（多条改写留到后续）。
 
+### ASR（无字幕视频，可选）
+
+```powershell
+uv sync --extra asr
+uv pip install --no-deps nvidia-cudnn-cu12==9.3.0.75   # Windows GPU 才需要
+uv run python scripts/download_whisper.py              # medium → E:\DevTools\AI\Whisper\models\medium
+setx INFOSORT_ASR_MODEL "E:\DevTools\AI\Whisper\models\medium"
+```
+
+- 单条：`uv run python -m infosort asr <本地音频/视频> --item <id> --out-srt out.srt`（写回条目，状态变 `ready`）。
+- 批量：`uv run python scripts/asr_library.py --limit 3`（只处理 `needs_text` 的 B 站条目；yt-dlp 下音频 → ASR → 写回 → 删音频）。
+- 实测：medium + RTX 5060，冷启动约 22s（含模型/cuDNN 加载），热转写约 6× 实时（5 秒音频 0.8s）；CUDA 缺库时自动退回 CPU。
+- 模型目录可用 `INFOSORT_ASR_DIR` 覆盖；设备可用 `INFOSORT_ASR_DEVICE=cpu|cuda` 强制。
+
 ---
 
 ## 11. 打包 Windows exe

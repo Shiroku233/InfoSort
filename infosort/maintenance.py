@@ -120,6 +120,24 @@ def run_checks(root: str | Path) -> list[Check]:
         )
     )
 
+    from . import asr
+
+    if not asr.available():
+        checks.append(Check("ASR（可选）", "warn", "未安装：uv sync --extra asr"))
+    else:
+        asr_path = config.asr_dir()
+        local_model = Path(config.asr_model())
+        has_model = local_model.is_dir() or any(asr_path.glob("*"))
+        checks.append(
+            Check(
+                "ASR（可选）",
+                "ok" if has_model else "warn",
+                f"faster-whisper 已装；模型 {config.asr_model()}（{asr_path}）"
+                if has_model
+                else f"faster-whisper 已装；模型未下载（{asr_path}）",
+            )
+        )
+
     try:
         out = config.output_dir(root)
         out.mkdir(parents=True, exist_ok=True)
