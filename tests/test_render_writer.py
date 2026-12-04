@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from pathlib import Path
 
@@ -67,5 +67,20 @@ def test_filename_rules(data_root: Path, bili_json: Path) -> None:
         assert name.endswith(".md")
         assert f"[{item['platform']}-" in name
         assert item["title"][:4] in name
+    finally:
+        db.close()
+
+
+def test_standard_output_respects_length_limit(data_root: Path, bili_json: Path) -> None:
+    db, item, _ = _prepare(data_root, bili_json)
+    try:
+        long_text = "\n".join(
+            f"第{i}点：因此你需要把信息出口做成固定节奏，避免收藏夹变成只进不出的河。" for i in range(40)
+        )
+        summary = summarize(item["title"], long_text, None, "standard")
+        md = render_item(item, summary, style="standard")
+        body = md.split("---\n", 2)[2] if md.startswith("---\n") else md
+        assert len(body) <= 1200
+        assert "## 核心要点" in body
     finally:
         db.close()

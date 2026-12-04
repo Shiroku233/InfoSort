@@ -1,6 +1,7 @@
 """Markdown 渲染：frontmatter（docs/05 §8）+ brief/standard/digest 模板（docs/06）。
 
 模板保持简单：句子/时间戳/来源行在 Python 里拼好，模板只负责版式，避免空白控制出错。
+输出长度按 docs/09 §3 收敛：超限时优先丢分节、再丢要点（至少保留 3 条）。
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from typing import Any
 import yaml
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from .config import templates_dir
+from .config import MAX_OUTPUT_CHARS, templates_dir
 from .summarize.t0 import T0Result
 from .timeutil import local_display, to_iso_z, utc_now
 
@@ -83,13 +84,11 @@ def render_item(
 ) -> str:
     created = created_at or to_iso_z(utc_now())
     template = _environment().get_template(f"{style}.md.j2")
-    context = {
+    points = [_with_ts(point.text, point.ts) for point in summary.points]
+    sections = [{"label": section.label, "text": section.text} for section in summary.sections]
+    base_context = {
         "title": item["title"] or "无标题",
         "one_liner": summary.one_liner,
-        "points": [_with_ts(point.text, point.ts) for point in summary.points],
-        "sections": [
-            {"label": section.label, "text": section.text} for section in summary.sections
-        ],
         "quote_text": _with_ts(summary.quote.text, summary.quote.ts) if summary.quote else "",
         "limitations": summary.limitations,
         "platform": item["platform"],
@@ -100,11 +99,23 @@ def render_item(
         "model": model,
         "created_at": local_display(created),
     }
-    body = template.render(**context)
+    body = _render(template, base_context, points, sections)
+    limit = MAX_OUTPUT_CHARS.get(style)
+    if limit:
+        while len(body) > limit and (sections or len(points) > 3):
+            if sections:
+                sections.pop()
+            else:
+                points.pop()
+            body = _render(template, base_context, points, sections)
     front = frontmatter(
         item_frontmatter(item, style=style, created_at=created, model=model, tags=tags)
     )
     return f"{front}\n{body.lstrip()}"
+
+
+def _render(template: Any, base: dict, points: list[str], sections: list[dict]) -> str:
+    return template.render(**base, points=points, sections=sections)
 
 
 def _with_ts(text: str, ts: str) -> str:

@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, importers
+from . import __version__, importers, log
 from .config import Policy, data_root, db_path, frontend_dist, ollama_url, output_dir, t1_model
 from .db import Db
 from .ingest import ingest
@@ -45,6 +45,10 @@ class SettingsRequest(BaseModel):
 
 def create_app(data_dir: str | Path | None = None) -> FastAPI:
     root = (Path(data_dir) if data_dir else data_root()).resolve()
+    try:
+        log.setup(root)
+    except OSError:
+        pass
     app = FastAPI(
         title="InfoSort",
         version=__version__,

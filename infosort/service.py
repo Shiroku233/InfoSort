@@ -10,6 +10,7 @@ from .config import Policy, t1_model
 from .db import Db
 from .digest import DigestEntry, auto_theme, build_digest
 from .ids import new_ulid
+from .log import get_logger, safe
 from .policy import Decision, Estimate, PolicyError, check, estimate
 from .render import render_item
 from .subtitles import Segment
@@ -17,6 +18,8 @@ from .summarize import summarize
 from .summarize import t1 as t1_service
 from .timeutil import date_stamp, to_iso_z, utc_now
 from .writer import write_markdown
+
+logger = get_logger()
 
 
 @dataclass
@@ -105,6 +108,7 @@ def execute_run(
     )
     if not decision.ok:
         raise PolicyError("；".join(decision.errors))
+    logger.info("run.start style=%s items=%d t1=%s", style, len(items), t1)
 
     selection = selection or {
         "mode": "items",
@@ -132,6 +136,7 @@ def execute_run(
                                   t1_available=t1_available, stats=stats)
                 )
     except Exception as exc:
+        logger.warning("run.failed run_id=%s error=%s", run_id, safe(str(exc)))
         db.finish_run(run_id, "failed", str(exc))
         raise
     elapsed_ms = int((time.perf_counter() - started) * 1000)
@@ -144,6 +149,14 @@ def execute_run(
         elapsed_ms=elapsed_ms,
     )
     db.finish_run(run_id, "ok")
+    logger.info(
+        "run.ok run_id=%s files=%d elapsed_ms=%d t1_used=%d t1_fallback=%d",
+        run_id,
+        len(written),
+        elapsed_ms,
+        stats["t1_used"],
+        stats["t1_fallback"],
+    )
     return RunOutcome(
         run_id=run_id,
         paths=written,

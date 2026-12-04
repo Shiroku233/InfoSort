@@ -14,7 +14,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, importers
+from . import __version__, importers, log, maintenance
 from .config import Policy, data_root, db_path, output_dir, t1_model
 from .db import Db
 from .ingest import ingest
@@ -29,6 +29,10 @@ def main(argv: list[str] | None = None) -> int:
     if not getattr(args, "command", None):
         parser.print_help()
         return 1
+    try:
+        log.setup(_root(args))
+    except OSError as exc:
+        print(f"警告：日志目录不可写（{exc}），继续运行。", file=sys.stderr)
     handler = {
         "import": _cmd_import,
         "list": _cmd_list,
@@ -36,6 +40,8 @@ def main(argv: list[str] | None = None) -> int:
         "show": _cmd_show,
         "summarize": _cmd_summarize,
         "stats": _cmd_stats,
+        "backup": _cmd_backup,
+        "doctor": _cmd_doctor,
         "serve": _cmd_serve,
     }[args.command]
     try:
@@ -85,6 +91,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("stats", help="库统计")
 
+    p_backup = sub.add_parser("backup", help="备份 infosort.db 到 <数据目录>/backups")
+    p_backup.add_argument("--keep", type=int, default=7, help="保留最近 N 份（默认 7）")
+
+    sub.add_parser("doctor", help="环境自检（Python/数据库/模板/UI/Ollama）")
+
     p_serve = sub.add_parser("serve", help="启动本地 Web/API（127.0.0.1）")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8765)
@@ -99,6 +110,12 @@ def _cmd_import(args: argparse.Namespace) -> int:
         rows = db.list_items(limit=args.preview)
     print(f"导入完成：{stats.total} 条，新增 {stats.created}，重复跳过 {stats.skipped}")
     print(f"待补文本(needs_text) {stats.needs_text} · 待核对(needs_review) {stats.needs_review}")
+    log.get_logger().info(
+        "import created=%d skipped=%d needs_text=%d",
+        stats.created,
+        stats.skipped,
+        stats.needs_text,
+    )
     for warning in stats.warnings:
         print(f"  ! {warning}")
     if stats.created:
@@ -217,6 +234,30 @@ def _cmd_summarize(args: argparse.Namespace) -> int:
     for path in outcome.paths:
         print(f"  + {path}")
     return 0
+
+
+def _cmd_backup(args: argparse.Namespace) -> int:
+    root = _root(args)
+    try:
+        target = maintenance.backup_database(db_path(root), root / "backups", keep=args.keep)
+    except FileNotFoundError as exc:
+        print(f"备份失败：{exc}")
+        return 1
+    print(f"已备份：{target}")
+    print(f"保留最近 {args.keep} 份（{root / 'backups'}）")
+    return 0
+
+
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    checks = maintenance.run_checks(_root(args))
+    for check in checks:
+        print(f"[{check.status:4}] {check.name}：{check.detail}")
+    code = maintenance.exit_code(checks)
+    if code:
+        print("有失败项，先修再跑（warn 不影响使用）。")
+    else:
+        print("自检通过（warn 项不影响使用）。")
+    return code
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:

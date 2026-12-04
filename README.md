@@ -38,6 +38,7 @@
 | [10 执行交接（一页纸）](docs/10-execution-handoff.md) | 工具链命令、最小功能、验收、不要做什么 | 直接交给执行者 |
 | [11 开工前准备清单](docs/11-prework-checklist.md) | 阻塞项、环境实测、待拍板问题 | 开工前对齐 |
 | [12 安装与使用](docs/12-install-and-usage.md) | 源码/exe 两种用法、数据位置、限制、隐私 | 自己用/分享时读 |
+| [13 MVP 自检](docs/13-mvp-self-check.md) | 验收对照、契约核对、已知缺口 | 交付/复盘时读 |
 | [附录：资料来源](docs/appendix-sources.md) | 引用链接与访问日期 | 查证时用 |
 
 **三条阅读路径**

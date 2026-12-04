@@ -60,6 +60,7 @@ def summarize(
     if not text:
         return T0Result(
             one_liner="没有字幕/正文，仅能做标题级提示（信息不足）。",
+            limitations=["没有字幕/正文，无法判断内容质量；建议先补字幕或正文。"],
             info_insufficient=True,
         )
 
