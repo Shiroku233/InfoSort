@@ -1,10 +1,23 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 from pathlib import Path
 
 from infosort.cli import main
 from infosort.db import Db
+
+
+def test_cli_collections_and_status_selection(
+    data_root: Path, bili_json: Path, capsys
+) -> None:
+    assert main(["--data-root", str(data_root), "import", str(bili_json)]) == 0
+    assert main(["--data-root", str(data_root), "collections"]) == 0
+    assert "信息管理" in capsys.readouterr().out
+    rc = main(
+        ["--data-root", str(data_root), "summarize", "--status", "needs_text",
+         "--limit", "1", "--style", "brief", "--out", str(data_root / "out")]
+    )
+    assert rc == 0
 
 
 def test_cli_import_and_summarize_standard(data_root: Path, bili_json: Path) -> None:

@@ -40,6 +40,7 @@ def main(argv: list[str] | None = None) -> int:
         "show": _cmd_show,
         "summarize": _cmd_summarize,
         "stats": _cmd_stats,
+        "collections": _cmd_collections,
         "backup": _cmd_backup,
         "doctor": _cmd_doctor,
         "asr": _cmd_asr,
@@ -82,6 +83,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_sum.add_argument("--ids", nargs="+", help="条目 id（可多个/短后缀）")
     p_sum.add_argument("--collection", help="按收藏夹名选择")
     p_sum.add_argument("--query", help="按搜索结果选择")
+    p_sum.add_argument("--status", help="按状态选择（ready/needs_text/summarized）")
     p_sum.add_argument("--style", choices=["brief", "standard", "digest"], default="standard")
     p_sum.add_argument("--theme", help="digest 标题（默认按收藏夹/筛选自动生成）")
     p_sum.add_argument("--out", help="输出目录（默认 数据目录/output）")
@@ -91,6 +93,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_sum.add_argument("--limit", type=int, default=100, help="选择上限（仍受 20 条策略限制）")
 
     sub.add_parser("stats", help="库统计")
+
+    sub.add_parser("collections", help="列出收藏夹与条目数")
 
     p_backup = sub.add_parser("backup", help="备份 infosort.db 到 <数据目录>/backups")
     p_backup.add_argument("--keep", type=int, default=7, help="保留最近 N 份（默认 7）")
@@ -251,6 +255,22 @@ def _cmd_summarize(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_collections(args: argparse.Namespace) -> int:
+    with _open_db(args) as db:
+        rows = db.conn.execute(
+            "SELECT c.name, c.platform, COUNT(i.id) AS n FROM collections c"
+            " LEFT JOIN items i ON i.collection_id = c.id"
+            " GROUP BY c.id ORDER BY n DESC, c.name"
+        ).fetchall()
+    if not rows:
+        print("（还没有收藏夹；导入 BiliShelf JSON/CSV 后会出现）")
+        return 0
+    print(f"{'收藏夹':30} {'平台':10} 条目")
+    for row in rows:
+        print(f"{truncate(row['name'], 28):30} {row['platform']:10} {row['n']}")
+    return 0
+
+
 def _cmd_backup(args: argparse.Namespace) -> int:
     root = _root(args)
     try:
@@ -338,7 +358,9 @@ def _select(db: Db, args: argparse.Namespace) -> list:
         return db.list_items(collection_name=args.collection, limit=args.limit)
     if args.query:
         return db.list_items(query=args.query, limit=args.limit)
-    raise SystemExit("需要 --ids、--collection 或 --query 之一来选择范围")
+    if getattr(args, "status", None):
+        return db.list_items(status=args.status, limit=args.limit)
+    raise SystemExit("需要 --ids、--collection、--query 或 --status 之一来选择范围")
 
 
 def _resolve(db: Db, token: str) -> object | None:
