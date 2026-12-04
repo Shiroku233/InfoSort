@@ -16,7 +16,7 @@ from .render import render_item
 from .subtitles import Segment
 from .summarize import summarize
 from .summarize import t1 as t1_service
-from .text import split_sentences, timestamp_label
+from .text import split_sentences
 from .timeutil import date_stamp, to_iso_z, utc_now
 from .writer import write_markdown
 
@@ -202,7 +202,8 @@ def _write_single(
         style=style,
         model=model,
         tags=summary.keywords[:3] or None,
-        transcript_lines=_transcript_lines(segments, text),
+        transcript_lines=_transcript_paragraphs(segments, text),
+        frames=_frame_links(out_root, item["id"]),
     )
     path = write_markdown(out_root, item, md)
     db.add_summary(item_id=item["id"], run_id=run_id, style=style, content_md=md, model=model)
@@ -210,20 +211,55 @@ def _write_single(
     return path
 
 
-def _transcript_lines(segments: list[Segment], text: str, limit: int = 400) -> list[str]:
-    """给笔记附一份带时间戳的清洗稿，方便用户转发给更强的模型。"""
-    lines: list[str] = []
-    previous = ""
+def _transcript_paragraphs(segments: list[Segment], text: str, max_chars: int = 420) -> list[str]:
+    """把 ASR 字幕整理成段落（不标时间戳），提升可读性、便于转发。"""
+    paragraphs: list[str] = []
+    buffer: list[str] = []
+    length = 0
+    previous_end = 0
     if segments:
         for segment in segments:
             content = " ".join(segment.text.split())
-            if not content or content == previous:
+            if not content:
                 continue
-            previous = content
-            lines.append(f"[{timestamp_label(segment.start_ms // 1000)}] {content}")
+            gap = segment.start_ms - previous_end
+            if buffer and (length + len(content) > max_chars or gap > 45_000):
+                paragraphs.append("".join(buffer))
+                buffer = []
+                length = 0
+            buffer.append(content)
+            length += len(content)
+            previous_end = segment.end_ms or segment.start_ms
     else:
-        lines = [sentence for sentence in split_sentences(text) if sentence]
-    return lines[:limit]
+        for sentence in split_sentences(text):
+            if buffer and length + len(sentence) > max_chars:
+                paragraphs.append("".join(buffer))
+                buffer = []
+                length = 0
+            buffer.append(sentence)
+            length += len(sentence)
+    if buffer:
+        paragraphs.append("".join(buffer))
+    return paragraphs
+
+
+def _frame_links(out_root: Path, item_id: str) -> list[dict]:
+    """如果 scripts/fetch_frames.py 生成过关键帧，就附到笔记里。"""
+    from .ids import short_id
+
+    sid = short_id(item_id)
+    asset_dir = Path(out_root) / "assets" / sid
+    if not asset_dir.is_dir():
+        return []
+    frames: list[dict] = []
+    for path in sorted(asset_dir.glob("shot-*.*")):
+        try:
+            seconds = int(path.stem.split("-")[1])
+        except (IndexError, ValueError):
+            seconds = 0
+        label = f"{seconds // 60:02d}:{seconds % 60:02d}"
+        frames.append({"path": f"../assets/{sid}/{path.name}", "caption": f"{label} 画面"})
+    return frames
 
 
 def _write_digest(

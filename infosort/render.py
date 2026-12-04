@@ -83,6 +83,7 @@ def render_item(
     model: str = "none",
     tags: list[str] | None = None,
     transcript_lines: list[str] | None = None,
+    frames: list[dict] | None = None,
 ) -> str:
     created = created_at or to_iso_z(utc_now())
     is_note = model != "none" and style in {"standard", "brief"}
@@ -115,6 +116,7 @@ def render_item(
         "model": model,
         "engine": "T0 抽取式" if model == "none" else "T1 本地模型",
         "transcript_lines": transcript_lines or [],
+        "frames": frames or [],
         "created_at": local_display(created),
     }
     body = _render(template, base_context, points, sections)

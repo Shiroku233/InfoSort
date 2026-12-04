@@ -43,17 +43,21 @@
 - {{ caveat }}
 {% endfor %}
 
-{% if transcript_lines %}
-## 原文速览（可转发给更强的模型继续学习）
+{% if frames %}
+## 关键画面
 
-<details>
-<summary>展开：带时间戳的清洗后字幕</summary>
+{% for frame in frames -%}
+![{{ frame.caption }}]({{ frame.path }})
+{% endfor %}
+
+{% endif %}
+{% if transcript_lines %}
+## 原文段落（ASR 整理稿，可转发给更强的模型）
 
 {% for line in transcript_lines -%}
 {{ line }}
-{% endfor %}
 
-</details>
+{% endfor %}
 {% endif %}
 
 ## 来源
