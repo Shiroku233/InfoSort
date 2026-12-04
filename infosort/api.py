@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, importers, log
+from . import __version__, importers, log, media, tasks
 from .config import Policy, data_root, db_path, frontend_dist, ollama_url, output_dir, t1_model
 from .db import Db
 from .ingest import ingest
@@ -41,6 +41,16 @@ class RunRequest(EstimateRequest):
 class SettingsRequest(BaseModel):
     output_dir: str | None = None
     t1_enabled: bool | None = None
+
+
+class AsrTaskRequest(BaseModel):
+    item_id: str
+    force: bool = False
+
+
+class FramesTaskRequest(BaseModel):
+    item_id: str
+    count: int = Field(default=4, ge=2, le=12)
 
 
 def create_app(data_dir: str | Path | None = None) -> FastAPI:
@@ -314,6 +324,33 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             "by_status": {row["status"]: row["n"] for row in by_status},
             "by_platform": {row["platform"]: row["n"] for row in by_platform},
         }
+
+    @app.post("/api/tasks/asr")
+    def start_asr(request: AsrTaskRequest) -> dict:
+        return tasks.submit(
+            "asr",
+            request.item_id,
+            lambda: media.transcribe_item(root, request.item_id, force=request.force),
+        )
+
+    @app.post("/api/tasks/frames")
+    def start_frames(request: FramesTaskRequest) -> dict:
+        return tasks.submit(
+            "frames",
+            request.item_id,
+            lambda: media.extract_frames(root, request.item_id, request.count),
+        )
+
+    @app.get("/api/tasks/{task_id}")
+    def get_task(task_id: str) -> dict:
+        task = tasks.get(task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        return task
+
+    @app.get("/api/tasks")
+    def list_tasks() -> dict:
+        return {"items": tasks.recent()}
 
     return app
 

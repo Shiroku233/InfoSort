@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api";
 import type {
   Estimate,
@@ -8,6 +8,7 @@ import type {
   Settings,
   Stats,
   Style,
+  TaskInfo,
 } from "./api";
 
 type Tab = "import" | "library" | "run" | "settings";
@@ -51,6 +52,9 @@ export default function App() {
   const [runErrors, setRunErrors] = useState<string[]>([]);
   const [needsConfirm, setNeedsConfirm] = useState(false);
   const [result, setResult] = useState<RunResult | null>(null);
+  const [tasks, setTasks] = useState<Record<string, TaskInfo>>({});
+  const [itemTask, setItemTask] = useState<Record<string, string>>({});
+  const notified = useRef<Set<string>>(new Set());
 
   const selectedIds = useMemo(() => Array.from(selected), [selected]);
   const selectedKey = useMemo(() => [...selectedIds].sort().join(","), [selectedIds]);
@@ -195,6 +199,49 @@ export default function App() {
       }
     } finally {
       setRunning(false);
+    }
+  }
+
+  useEffect(() => {
+    const running = Object.values(tasks).filter((task) => task.status === "running");
+    if (running.length === 0) return;
+    const timer = window.setInterval(async () => {
+      const updates = await Promise.all(
+        running.map((task) => api.getTask(task.id).catch(() => null)),
+      );
+      setTasks((current) => {
+        const next = { ...current };
+        for (const update of updates) if (update) next[update.id] = update;
+        return next;
+      });
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [tasks]);
+
+  useEffect(() => {
+    for (const task of Object.values(tasks)) {
+      if (task.status === "running" || notified.current.has(task.id)) continue;
+      notified.current.add(task.id);
+      const label = task.kind === "asr" ? "字幕" : "关键画面";
+      if (task.status === "done") {
+        notify("ok", `${label}完成：${task.item_id.slice(-8)}`);
+        void refreshItems();
+        void refreshStats();
+      } else {
+        notify("error", `${label}失败：${task.message}`);
+      }
+    }
+  }, [tasks, notify, refreshItems, refreshStats]);
+
+  async function handleMaterial(kind: "asr" | "frames", item: Item) {
+    try {
+      const task =
+        kind === "asr" ? await api.startAsr(item.id) : await api.startFrames(item.id, 4);
+      setTasks((current) => ({ ...current, [task.id]: task }));
+      setItemTask((current) => ({ ...current, [item.id]: task.id }));
+      notify("info", kind === "asr" ? "开始补字幕（后台）…" : "开始抽关键画面（后台）…");
+    } catch (error) {
+      showError(error);
     }
   }
 
@@ -381,6 +428,7 @@ export default function App() {
                   <th>时长</th>
                   <th>字数</th>
                   <th>状态</th>
+                  <th>素材</th>
                 </tr>
               </thead>
               <tbody>
@@ -404,11 +452,37 @@ export default function App() {
                         {STATUS_LABEL[item.status] ?? item.status}
                       </span>
                     </td>
+                    <td className="row-actions">
+                      <button
+                        disabled={
+                          item.status !== "needs_text" ||
+                          Boolean(itemTask[item.id] && tasks[itemTask[item.id]]?.status === "running")
+                        }
+                        onClick={() => void handleMaterial("asr", item)}
+                        title="下载音频并本地转写（需要 yt-dlp 与 faster-whisper）"
+                      >
+                        补字幕
+                      </button>
+                      <button
+                        disabled={
+                          item.chars === 0 ||
+                          item.status === "needs_text" ||
+                          Boolean(itemTask[item.id] && tasks[itemTask[item.id]]?.status === "running")
+                        }
+                        onClick={() => void handleMaterial("frames", item)}
+                        title="下载低清视频并抽取 4 张关键画面，重新生成时插入原文段落"
+                      >
+                        抽画面
+                      </button>
+                      {itemTask[item.id] && tasks[itemTask[item.id]]?.status === "running" && (
+                        <span className="task-running">处理中…</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
                 {items.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="empty">
+                    <td colSpan={7} className="empty">
                       {loading ? "加载中…" : "（空）先导入导出文件，或换个筛选条件"}
                     </td>
                   </tr>
@@ -449,6 +523,14 @@ export default function App() {
                 选中 <strong>{selected.size}</strong> 条 · 总时长{" "}
                 <strong>{formatDuration(selectedDuration)}</strong>
               </div>
+              {items.filter((item) => selected.has(item.id) && item.status === "needs_text").length >
+                0 && (
+                <div className="warn-line">
+                  ! 有{" "}
+                  {items.filter((item) => selected.has(item.id) && item.status === "needs_text").length}{" "}
+                  条缺字幕：可回「库」页点「补字幕」，或直接生成（降级为标题/简介级）
+                </div>
+              )}
               {plan && (
                 <div>
                   分块 {plan.estimate.chunks} · 预计 {plan.estimate.est_seconds}s · 输出{" "}
@@ -507,7 +589,7 @@ export default function App() {
                 checked={settings.t1_enabled}
                 onChange={(event) => void handleSaveSettings({ t1_enabled: event.target.checked })}
               />
-              启用 T1（本地 Ollama 3B；首次使用前先 `ollama pull qwen2.5:3b`，不可用自动降级 T0）
+              启用 T1（本地 Ollama：{settings.t1_model ?? "qwen2.5:7b"}；不可用自动降级 T0）
             </label>
             <div className="limits">
               <h3>硬限制</h3>

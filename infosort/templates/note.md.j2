@@ -43,21 +43,25 @@
 - {{ caveat }}
 {% endfor %}
 
-{% if frames %}
+{% if transcript %}
+## 原文段落（ASR 整理稿，可转发给更强的模型）
+
+{% for paragraph in transcript -%}
+{{ paragraph.text }}
+
+{% for image in paragraph.images -%}
+![{{ image.caption }}]({{ image.path }})
+
+{% endfor %}
+{% endfor %}
+{% endif %}
+{% if leftover_frames %}
 ## 关键画面
 
-{% for frame in frames -%}
+{% for frame in leftover_frames -%}
 ![{{ frame.caption }}]({{ frame.path }})
 {% endfor %}
 
-{% endif %}
-{% if transcript_lines %}
-## 原文段落（ASR 整理稿，可转发给更强的模型）
-
-{% for line in transcript_lines -%}
-{{ line }}
-
-{% endfor %}
 {% endif %}
 
 ## 来源

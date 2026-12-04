@@ -99,6 +99,32 @@ def render_item(
         if summary.quote
         else ""
     )
+    paragraphs = transcript_lines or []
+    transcript = [
+        {"text": paragraph.get("text", "") if isinstance(paragraph, dict) else str(paragraph), "images": []}
+        for paragraph in paragraphs
+    ]
+    leftover_frames = list(frames or [])
+    if transcript and leftover_frames:
+        attached: list[dict] = []
+        for frame in leftover_frames:
+            ms = frame.get("ms")
+            index: int | None = None
+            if ms is not None:
+                for position, paragraph in enumerate(paragraphs):
+                    start, end = paragraph.get("start_ms"), paragraph.get("end_ms")
+                    if start is not None and end is not None and start <= ms <= end:
+                        index = position
+                        break
+                if index is None:
+                    index = min(
+                        range(len(paragraphs)),
+                        key=lambda pos: abs((paragraphs[pos].get("start_ms") or 0) - ms),
+                    )
+            if index is not None:
+                transcript[index]["images"].append(frame)
+                attached.append(frame)
+        leftover_frames = [frame for frame in leftover_frames if frame not in attached]
     base_context = {
         "title": item["title"] or "无标题",
         "one_liner": summary.one_liner,
@@ -115,8 +141,8 @@ def render_item(
         "duration": _duration_text(item["duration_sec"]),
         "model": model,
         "engine": "T0 抽取式" if model == "none" else "T1 本地模型",
-        "transcript_lines": transcript_lines or [],
-        "frames": frames or [],
+        "transcript": transcript,
+        "leftover_frames": leftover_frames,
         "created_at": local_display(created),
     }
     body = _render(template, base_context, points, sections)

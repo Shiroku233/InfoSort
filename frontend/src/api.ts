@@ -62,7 +62,19 @@ export interface RunResult {
 export interface Settings {
   output_dir: string;
   t1_enabled: boolean;
+  t1_model?: string;
+  ollama_url?: string;
   policy: Record<string, unknown>;
+}
+
+export interface TaskInfo {
+  id: string;
+  kind: "asr" | "frames";
+  item_id: string;
+  status: "running" | "done" | "error";
+  message: string;
+  result: unknown;
+  created_at: string;
 }
 
 export interface Stats {
@@ -180,4 +192,22 @@ export function getSettings() {
 
 export function saveSettings(payload: { output_dir?: string; t1_enabled?: boolean }) {
   return request<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(payload) });
+}
+
+export function startAsr(itemId: string, force = false) {
+  return request<TaskInfo>("/api/tasks/asr", {
+    method: "POST",
+    body: JSON.stringify({ item_id: itemId, force }),
+  });
+}
+
+export function startFrames(itemId: string, count = 4) {
+  return request<TaskInfo>("/api/tasks/frames", {
+    method: "POST",
+    body: JSON.stringify({ item_id: itemId, count }),
+  });
+}
+
+export function getTask(taskId: string) {
+  return request<TaskInfo>(`/api/tasks/${taskId}`);
 }

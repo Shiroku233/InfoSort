@@ -211,12 +211,24 @@ def _write_single(
     return path
 
 
-def _transcript_paragraphs(segments: list[Segment], text: str, max_chars: int = 420) -> list[str]:
-    """把 ASR 字幕整理成段落（不标时间戳），提升可读性、便于转发。"""
-    paragraphs: list[str] = []
+def _transcript_paragraphs(segments: list[Segment], text: str, max_chars: int = 420) -> list[dict]:
+    """把 ASR 字幕整理成段落（不标时间戳），并保留时间范围供插图定位。"""
+    paragraphs: list[dict] = []
     buffer: list[str] = []
     length = 0
+    start_ms: int | None = None
+    end_ms: int | None = None
     previous_end = 0
+
+    def flush() -> None:
+        nonlocal buffer, length, start_ms, end_ms
+        if buffer:
+            paragraphs.append({"text": "".join(buffer), "start_ms": start_ms, "end_ms": end_ms})
+            buffer = []
+            length = 0
+            start_ms = None
+            end_ms = None
+
     if segments:
         for segment in segments:
             content = " ".join(segment.text.split())
@@ -224,22 +236,20 @@ def _transcript_paragraphs(segments: list[Segment], text: str, max_chars: int = 
                 continue
             gap = segment.start_ms - previous_end
             if buffer and (length + len(content) > max_chars or gap > 45_000):
-                paragraphs.append("".join(buffer))
-                buffer = []
-                length = 0
+                flush()
+            if start_ms is None:
+                start_ms = segment.start_ms
+            end_ms = segment.end_ms or segment.start_ms
             buffer.append(content)
             length += len(content)
-            previous_end = segment.end_ms or segment.start_ms
+            previous_end = end_ms
     else:
         for sentence in split_sentences(text):
             if buffer and length + len(sentence) > max_chars:
-                paragraphs.append("".join(buffer))
-                buffer = []
-                length = 0
+                flush()
             buffer.append(sentence)
             length += len(sentence)
-    if buffer:
-        paragraphs.append("".join(buffer))
+    flush()
     return paragraphs
 
 
@@ -258,7 +268,13 @@ def _frame_links(out_root: Path, item_id: str) -> list[dict]:
         except (IndexError, ValueError):
             seconds = 0
         label = f"{seconds // 60:02d}:{seconds % 60:02d}"
-        frames.append({"path": f"../assets/{sid}/{path.name}", "caption": f"{label} 画面"})
+        frames.append(
+            {
+                "path": f"../assets/{sid}/{path.name}",
+                "caption": f"{label} 画面",
+                "ms": seconds * 1000,
+            }
+        )
     return frames
 
 
