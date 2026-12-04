@@ -112,10 +112,14 @@ def test_analyze_chunks_and_reduce(monkeypatch: pytest.MonkeyPatch) -> None:
         "标题", " ".join(s.text for s in segments), segments, "standard", max_calls=3
     )
     assert outcome.calls == 3
-    assert [step.label for step in outcome.result.steps] == ["收藏的本质", "处理节奏"]
+    assert len(outcome.result.steps) >= 2
+    assert any(step.label == "收藏的本质" for step in outcome.result.steps)
     assert outcome.result.actions == ["建立三个队列", "每周处理五条"]
     assert outcome.result.terms == [("queue", "队列")]
-    assert [point.ts for point in outcome.result.points] == ["[00:30]", "[02:00]"]
+    timestamps = [point.ts for point in outcome.result.points]
+    assert timestamps[0] == "[00:30]"
+    assert "[02:00]" in timestamps
+    assert len(timestamps) >= 2
     assert outcome.result.one_liner.startswith("收藏要变成队列")
 
 

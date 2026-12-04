@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .ids import short_id
 from .text import sanitize_filename
-from .timeutil import date_stamp
+from .timeutil import date_stamp, today_stamp
 
 
 def build_filename(item: sqlite3.Row, day: str | None = None) -> str:
@@ -21,12 +21,16 @@ def write_markdown(
     item: sqlite3.Row,
     content: str,
     day: str | None = None,
+    folder_day: str | None = None,
 ) -> Path:
-    """写入 <output>/<YYYY-MM-DD>/<name>.md；已存在则生成 .new.md，绝不覆盖。"""
-    date_part = day or date_stamp(item["published_at"] or item["imported_at"])
-    target_dir = Path(output_root) / date_part
+    """写入 <output>/<生成日期>/<YYYY-MM-DD - 标题 [平台-短id]>.md；不覆盖。
+
+    文件名日期用发布时间（没有则导入时间）；文件夹用生成当天，避免按发布时间散落。
+    """
+    file_day = day or date_stamp(item["published_at"] or item["imported_at"])
+    target_dir = Path(output_root) / (folder_day or today_stamp())
     target_dir.mkdir(parents=True, exist_ok=True)
-    path = target_dir / build_filename(item, date_part)
+    path = target_dir / build_filename(item, file_day)
     path = _unique_path(path)
     path.write_text(content, encoding="utf-8", newline="\n")
     return path

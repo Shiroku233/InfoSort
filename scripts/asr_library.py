@@ -86,8 +86,18 @@ def main() -> int:
                     print("  下载音频失败，跳过")
                     continue
             started = time.perf_counter()
+            description = ""
+            text_row = db.get_text(item_id)
+            if text_row and text_row["kind"] == "description":
+                description = text_row["text"][:500]
+            prompt = asr.build_initial_prompt(row["title"], description)
             try:
-                segments = asr.transcribe(audio, model_size=args.model, language=args.lang)
+                segments = asr.transcribe(
+                    audio,
+                    model_size=args.model,
+                    language=args.lang,
+                    initial_prompt=prompt,
+                )
             except asr.AsrUnavailable as exc:
                 print(f"  ASR 失败：{exc}")
                 continue

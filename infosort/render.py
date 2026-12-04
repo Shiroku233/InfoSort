@@ -82,6 +82,7 @@ def render_item(
     created_at: str | None = None,
     model: str = "none",
     tags: list[str] | None = None,
+    transcript_lines: list[str] | None = None,
 ) -> str:
     created = created_at or to_iso_z(utc_now())
     is_note = model != "none" and style in {"standard", "brief"}
@@ -113,6 +114,7 @@ def render_item(
         "duration": _duration_text(item["duration_sec"]),
         "model": model,
         "engine": "T0 抽取式" if model == "none" else "T1 本地模型",
+        "transcript_lines": transcript_lines or [],
         "created_at": local_display(created),
     }
     body = _render(template, base_context, points, sections)

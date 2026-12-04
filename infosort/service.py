@@ -16,6 +16,7 @@ from .render import render_item
 from .subtitles import Segment
 from .summarize import summarize
 from .summarize import t1 as t1_service
+from .text import split_sentences, timestamp_label
 from .timeutil import date_stamp, to_iso_z, utc_now
 from .writer import write_markdown
 
@@ -195,11 +196,34 @@ def _write_single(
             stats["llm_calls"] += outcome.calls
         except t1_service.T1Unavailable:
             stats["t1_fallback"] += 1
-    md = render_item(item, summary, style=style, model=model, tags=summary.keywords[:3] or None)
+    md = render_item(
+        item,
+        summary,
+        style=style,
+        model=model,
+        tags=summary.keywords[:3] or None,
+        transcript_lines=_transcript_lines(segments, text),
+    )
     path = write_markdown(out_root, item, md)
     db.add_summary(item_id=item["id"], run_id=run_id, style=style, content_md=md, model=model)
     db.set_item_status(item["id"], "summarized")
     return path
+
+
+def _transcript_lines(segments: list[Segment], text: str, limit: int = 400) -> list[str]:
+    """给笔记附一份带时间戳的清洗稿，方便用户转发给更强的模型。"""
+    lines: list[str] = []
+    previous = ""
+    if segments:
+        for segment in segments:
+            content = " ".join(segment.text.split())
+            if not content or content == previous:
+                continue
+            previous = content
+            lines.append(f"[{timestamp_label(segment.start_ms // 1000)}] {content}")
+    else:
+        lines = [sentence for sentence in split_sentences(text) if sentence]
+    return lines[:limit]
 
 
 def _write_digest(

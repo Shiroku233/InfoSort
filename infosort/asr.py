@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,27 @@ from .log import get_logger
 from .subtitles import Segment
 
 logger = get_logger()
+
+# 常见技术词：自动拼进 ASR 提示词，减少“美元Shell/binCSH”这类错误
+_DEV_GLOSSARY = (
+    "Shell", "bash", "zsh", "fish", "printf", "printenv", "export", "PPID", "PID",
+    "DLL", "API", "SDK", "Git", "Linux", "Windows", "内核", "进程", "环境变量",
+    "标准输入", "标准输出", "管道", "权限", "编译", "链接",
+)
+_ASCII_TERM = re.compile(r"[A-Za-z][A-Za-z0-9.+#_-]{1,20}")
+
+
+def build_initial_prompt(title: str = "", extra: str = "") -> str:
+    """从标题/简介里抽英文术语 + 内置词表，生成 ASR 提示词（无需用户输入）。"""
+    terms: list[str] = []
+    for token in _ASCII_TERM.findall(f"{title} {extra}"):
+        if token.lower() not in {t.lower() for t in terms}:
+            terms.append(token)
+    glossary = "、".join(list(dict.fromkeys(terms + list(_DEV_GLOSSARY)))[:40])
+    return (
+        "以下是中文技术讲解，可能涉及这些术语："
+        f"{glossary}。请用简体中文转写，英文术语保留原文，不要翻译，也不要省略数字。"
+    )
 
 
 class AsrUnavailable(Exception):
@@ -162,6 +184,7 @@ def transcribe(
     language: str = "zh",
     download_root: str | Path | None = None,
     vad_filter: bool = True,
+    initial_prompt: str | None = None,
 ) -> list[Segment]:
     """音频/视频 → 带毫秒时间戳的分段；失败抛 AsrUnavailable。"""
     if not available():
@@ -173,11 +196,10 @@ def transcribe(
     audio = _decode_audio(path)
 
     def run(active_model: Any) -> list[Segment]:
-        if (language or "").startswith("zh"):
-            prompt = os.environ.get("INFOSORT_ASR_PROMPT") or (
-                "以下是一段中文技术讲解，涉及 Shell、Linux、内核、进程、DLL、环境变量等术语；"
-                "请用简体中文转写，英文术语保留原文，不要翻译。"
-            )
+        if initial_prompt:
+            prompt = initial_prompt
+        elif (language or "").startswith("zh"):
+            prompt = os.environ.get("INFOSORT_ASR_PROMPT") or build_initial_prompt()
         else:
             prompt = None
         segments, _info = active_model.transcribe(

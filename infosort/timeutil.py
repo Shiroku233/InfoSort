@@ -95,3 +95,7 @@ def local_date(iso: str | None) -> date | None:
 def date_stamp(iso: str | None) -> str:
     d = local_date(iso) or datetime.now().date()
     return d.isoformat()
+
+
+def today_stamp() -> str:
+    return datetime.now().date().isoformat()

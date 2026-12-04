@@ -93,7 +93,7 @@ def analyze(
             calls += 1
             final = _parse_reduce(reduced, merged, base)
             if final is not None:
-                return AnalyzeOutcome(final, calls)
+                return AnalyzeOutcome(_ensure_depth(final, map_sections, merged), calls)
         except T1Unavailable:
             pass
 
@@ -126,6 +126,8 @@ def build_map_prompt(title: str, lines: list[str], index: int, total: int) -> st
         "3. 每条 ≤80 字；保留数字和英文术语（Shell/bash/printf 等）。\n"
         "4. 时间戳只能从下面原文里选，不得编造。\n"
         "5. summary 用 2–4 句书面语概括这一段。\n"
+        "6. 字幕可能有语音识别错误：按上下文纠正明显术语（如 美元Shell→$SHELL、附进程→父进程），"
+        "但不要改变事实或编造内容。\n"
         f"标题：{title}\n"
         f"字幕：\n{body}\n"
         '只输出 JSON：{"summary": "...", "points": [{"text": "...", "t": "mm:ss"}]}'
@@ -142,16 +144,18 @@ def build_reduce_prompt(title: str, summaries: list[str], points: list[Point]) -
         "输出 JSON，字段如下：\n"
         '{"thesis":"一句主旨：对象+关键结论（≤60字）",'
         '"background":"2-3句：视频要解决什么问题、前提、为什么值得看",'
-        '"steps":[{"title":"环节名","body":"2-4句：机制/因果/为什么这样做","t":"mm:ss"}],'
+        '"steps":[{"title":"环节名","body":"3-5句：定义/机制/为什么这样做/例子或对比","t":"mm:ss"}],'
         '"facts":[{"text":"定义/数字/对比/结论","t":"mm:ss"}],'
         '"actions":["可以直接照做的具体动作"],'
         '"caveats":["前提、反例、风险"],'
         '"terms":[{"term":"英文术语","meaning":"中文解释"}]}\n'
         "要求：\n"
-        "- steps 3–6 个，按时间先后排列，body 之间要有因果递进，不能只是罗列术语；\n"
-        "- facts 3–6 条，写清“是什么/多少/和什么对比”，不要和 steps 重复，也不要重复同一条；\n"
-        "- actions 0–5 条，写“能直接照做的动作”，不要复述概念；\n"
-        "- terms 0–8 条，把英文术语翻译成中文；\n"
+        "- steps 3–6 个，按时间先后排列，每一步讲不同方面（定义/机制/步骤/对比），"
+        "body 要有因果递进和具体例子，t 必填（mm:ss）；\n"
+        "- facts 5–8 条，写清“是什么/多少/和什么对比”，不要和 steps 重复，也不要重复同一条；\n"
+        "- actions 3–6 条，写“能直接照做的动作”，不要复述概念；\n"
+        "- terms 0–12 条，把英文术语翻译成中文；\n"
+        "- 信息密度优先：宁可多写一句机制解释，也不要写空话；\n"
         "- t 只能从候选要点里选，不得编造。\n"
         f"标题：{title}\n"
         f"分块概括：\n{summary_text}\n"
@@ -260,16 +264,14 @@ def _parse_reduce(data: dict, merged: list[Point], base: T0Result) -> T0Result |
     steps.sort(key=lambda step: (step.ts_ms is None, step.ts_ms or 0))
     unique_steps: list[Section] = []
     for step in steps:
-        if _too_similar(step.text, [kept.text for kept in unique_steps]):
+        if any(_similar(step.text, kept.text, threshold=0.92) for kept in unique_steps):
             continue
         unique_steps.append(step)
     steps = unique_steps
     step_texts = [step.text for step in steps]
-    cleaned_facts = [fact for fact in facts if not _too_similar(fact.text, step_texts)]
-    facts = cleaned_facts if len(cleaned_facts) >= 2 else facts
     unique_facts: list[Point] = []
     for fact in facts:
-        if _too_similar(fact.text, [kept.text for kept in unique_facts]):
+        if any(_similar(fact.text, kept.text, threshold=0.9) for kept in unique_facts):
             continue
         unique_facts.append(fact)
     facts = unique_facts
@@ -306,6 +308,34 @@ def _parse_reduce(data: dict, merged: list[Point], base: T0Result) -> T0Result |
         limitations=caveats,
         strength=3.5,
     )
+
+
+def _ensure_depth(result: T0Result, map_sections: list[Section], merged: list[Point]) -> T0Result:
+    """模型偶尔只给 1 个步骤/2 条事实：用分块概括和地图要点补齐，保证可学。"""
+    steps = list(result.steps)
+    for section in map_sections:
+        if len(steps) >= 4:
+            break
+        if any(_PUNCT.sub("", section.text) == _PUNCT.sub("", kept.text) for kept in steps):
+            continue
+        steps.append(
+            Section(
+                label=section.ts or "分块要点",
+                text=section.text,
+                ts=section.ts,
+                ts_ms=section.ts_ms,
+            )
+        )
+    facts = list(result.points)
+    for point in merged:
+        if len(facts) >= 6:
+            break
+        if any(_PUNCT.sub("", point.text) == _PUNCT.sub("", kept.text) for kept in facts):
+            continue
+        facts.append(point)
+    steps.sort(key=lambda step: (step.ts_ms is None, step.ts_ms or 0))
+    facts.sort(key=lambda fact: (fact.ts_ms is None, fact.ts_ms or 0))
+    return replace(result, steps=steps, sections=steps, points=facts)
 
 
 def _too_similar(text: str, others: list[str]) -> bool:
@@ -400,11 +430,11 @@ def _merge_points(points: list[dict], limit: int) -> list[Point]:
     return merged
 
 
-def _similar(a: str, b: str) -> bool:
+def _similar(a: str, b: str, threshold: float = 0.8) -> bool:
     sa, sb = set(_PUNCT.sub("", a)), set(_PUNCT.sub("", b))
     if not sa or not sb:
         return False
-    return len(sa & sb) / len(sa | sb) > 0.8
+    return len(sa & sb) / len(sa | sb) > threshold
 
 
 def _one_liner(sections: list[Section], points: list[Point], base: T0Result) -> str:

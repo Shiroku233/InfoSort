@@ -43,6 +43,19 @@
 - {{ caveat }}
 {% endfor %}
 
+{% if transcript_lines %}
+## 原文速览（可转发给更强的模型继续学习）
+
+<details>
+<summary>展开：带时间戳的清洗后字幕</summary>
+
+{% for line in transcript_lines -%}
+{{ line }}
+{% endfor %}
+
+</details>
+{% endif %}
+
 ## 来源
 
 - 原文：{{ source_url }}

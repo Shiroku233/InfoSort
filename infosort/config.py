@@ -12,7 +12,7 @@ APP_NAME = "InfoSort"
 # 输出长度上限（按 style 区分；docs/05 §7.1 + 06 §2）
 MAX_OUTPUT_CHARS: dict[str, int] = {"brief": 300, "standard": 1200, "digest": 1500}
 # AI 笔记允许更长（用户已确认放宽）；仍按 style 区分
-MAX_OUTPUT_CHARS_T1: dict[str, int] = {"brief": 1200, "standard": 3500, "digest": 2000}
+MAX_OUTPUT_CHARS_T1: dict[str, int] = {"brief": 1500, "standard": 5000, "digest": 2500}
 MAX_POINTS_BY_STYLE: dict[str, int] = {"brief": 5, "standard": 7, "digest": 5}
 
 # T0 分块预算：24k 字 / 6 块
