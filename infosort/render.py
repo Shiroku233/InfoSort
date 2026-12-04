@@ -94,6 +94,16 @@ def render_item(
     points = [_with_ts(point.text, point.ts, point.ts_ms, base_url) for point in summary.points]
     sections = [{"label": section.label, "text": section.text, "ts": section.ts}
                 for section in summary.sections]
+    topics = [
+        {
+            "title": topic.title,
+            "intro": topic.intro,
+            "points": [
+                _with_ts(point.text, point.ts, point.ts_ms, base_url) for point in topic.points
+            ],
+        }
+        for topic in summary.topics
+    ]
     quote_text = (
         _with_ts(summary.quote.text, summary.quote.ts, summary.quote.ts_ms, base_url)
         if summary.quote
@@ -129,6 +139,7 @@ def render_item(
         "title": item["title"] or "无标题",
         "one_liner": summary.one_liner,
         "background": summary.background or summary.one_liner,
+        "topics": topics,
         "actions": summary.actions,
         "terms": summary.terms,
         "caveats": summary.limitations,
@@ -149,7 +160,7 @@ def render_item(
     limits = MAX_OUTPUT_CHARS if model == "none" else MAX_OUTPUT_CHARS_T1
     limit = limits.get(style)
     if limit:
-        while len(body) > limit:
+        while len(body) > limit and not summary.topics:
             if model == "none":
                 if sections:
                     sections.pop()

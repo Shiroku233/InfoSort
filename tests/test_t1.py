@@ -75,15 +75,17 @@ def test_analyze_chunks_and_reduce(monkeypatch: pytest.MonkeyPatch) -> None:
             {
                 "thesis": "收藏要变成队列，并且每周只处理五条。",
                 "background": "这条视频回答怎么让收藏真正被消化。",
-                "steps": [
-                    {"title": "收藏的本质", "body": "收藏不是仓库，而是待处理队列。", "t": "00:30"},
-                    {"title": "处理节奏", "body": "每周只从稍后看里取五条处理。", "t": "02:00"},
+                "topics": [
+                    {
+                        "title": "收藏的本质",
+                        "intro": "先说清楚收藏不是仓库。",
+                        "points": [{"text": "收藏不是仓库，而是待处理队列。", "t": "00:30"}],
+                    },
+                    {
+                        "title": "处理节奏",
+                        "points": [{"text": "每周只从稍后看里取五条处理。", "t": "02:00"}],
+                    },
                 ],
-                "facts": [
-                    {"text": "收藏不是仓库而是队列", "t": "00:30"},
-                    {"text": "每周只处理五条", "t": "02:00"},
-                ],
-                "actions": ["建立三个队列", "每周处理五条"],
                 "caveats": ["依赖自我判断"],
                 "terms": [{"term": "queue", "meaning": "队列"}],
             },
@@ -112,14 +114,12 @@ def test_analyze_chunks_and_reduce(monkeypatch: pytest.MonkeyPatch) -> None:
         "标题", " ".join(s.text for s in segments), segments, "standard", max_calls=3
     )
     assert outcome.calls == 3
-    assert len(outcome.result.steps) >= 2
-    assert any(step.label == "收藏的本质" for step in outcome.result.steps)
-    assert outcome.result.actions == ["建立三个队列", "每周处理五条"]
+    assert len(outcome.result.topics) >= 2
+    assert [topic.title for topic in outcome.result.topics[:2]] == ["收藏的本质", "处理节奏"]
+    assert outcome.result.topics[0].intro == "先说清楚收藏不是仓库。"
     assert outcome.result.terms == [("queue", "队列")]
-    timestamps = [point.ts for point in outcome.result.points]
-    assert timestamps[0] == "[00:30]"
-    assert "[02:00]" in timestamps
-    assert len(timestamps) >= 2
+    timestamps = [point.ts for topic in outcome.result.topics[:2] for point in topic.points]
+    assert timestamps == ["[00:30]", "[02:00]"]
     assert outcome.result.one_liner.startswith("收藏要变成队列")
 
 

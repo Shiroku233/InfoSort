@@ -40,6 +40,15 @@ class Section:
 
 
 @dataclass
+class Topic:
+    """按主题归类的原文要点（提纲式笔记）。"""
+
+    title: str
+    points: list[Point] = field(default_factory=list)
+    intro: str = ""
+
+
+@dataclass
 class T0Result:
     one_liner: str
     points: list[Point] = field(default_factory=list)
@@ -51,6 +60,7 @@ class T0Result:
     strength: float = 0.0
     # T1 笔记专用（T0 留空）
     background: str = ""
+    topics: list[Topic] = field(default_factory=list)
     steps: list[Section] = field(default_factory=list)
     actions: list[str] = field(default_factory=list)
     terms: list[tuple[str, str]] = field(default_factory=list)

@@ -6,6 +6,21 @@
 
 {{ background }}
 
+{% if topics %}
+## 主要内容
+
+{% for topic in topics -%}
+### {{ topic.title }}
+
+{% if topic.intro %}{{ topic.intro }}
+
+{% endif %}
+{% for point in topic.points -%}
+- {{ point }}
+{% endfor %}
+
+{% endfor %}
+{% else %}
 ## 逻辑链
 
 {% for step in steps -%}
@@ -19,6 +34,7 @@
 - {{ fact }}
 {% endfor %}
 
+{% endif %}
 {% if actions %}
 ## 怎么用
 

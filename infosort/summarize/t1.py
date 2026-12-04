@@ -17,11 +17,11 @@ import httpx
 from ..config import ollama_url, t1_model
 from ..subtitles import Segment
 from ..text import split_sentences, truncate
-from .t0 import Point, Section, T0Result, summarize
+from .t0 import Point, Section, T0Result, Topic, summarize
 
 MAX_POINTS = {"brief": 5, "standard": 6, "digest": 8}
 CHUNK_CHARS = 8000
-MAP_POINTS = 6
+MAP_POINTS = 8
 NUM_CTX = 16384
 
 _TS = re.compile(r"\[?(\d{1,2}):(\d{2})(?::(\d{2}))?\]?")
@@ -64,6 +64,18 @@ def analyze(
     model = model or t1_model()
     base = summarize(title, text, segments, style)  # T0 提供原话/局限/关键词
     lines = _timestamped_lines(text, segments)
+
+    # 短文优先单次「整篇提纲」：模型能看到完整上下文，覆盖度比 map-reduce 好
+    if len(text) <= 9000 and len(text) >= 4000:
+        try:
+            outline = _call(build_outline_prompt(title, lines), model, timeout)
+            final = _parse_reduce(outline, [], base)
+            if final is not None:
+                final = _assign_timestamps(final, lines)
+                return AnalyzeOutcome(final, 1)
+        except T1Unavailable:
+            pass
+
     chunks = _chunk_lines(lines, max(1, max_calls - 1))
     points: list[dict] = []
     summaries: list[str] = []
@@ -93,6 +105,7 @@ def analyze(
             calls += 1
             final = _parse_reduce(reduced, merged, base)
             if final is not None:
+                final = _add_missing(final, merged)
                 return AnalyzeOutcome(_ensure_depth(final, map_sections, merged), calls)
         except T1Unavailable:
             pass
@@ -121,11 +134,11 @@ def build_map_prompt(title: str, lines: list[str], index: int, total: int) -> st
         "你在为一条中文技术视频写学习笔记。下面是带时间戳的字幕片段"
         f"（第 {index}/{total} 段）。\n"
         "要求：\n"
-        "1. 只提取知识性内容：概念、机制、步骤、对比、结论；忽略寒暄、口头禅、重复。\n"
-        "2. 每条要点必须是完整的一句话（说明“是什么/为什么/怎么做”），不能只是名词短语。\n"
-        "3. 每条 ≤80 字；保留数字和英文术语（Shell/bash/printf 等）。\n"
+        "1. 只挑信息句：定义、事实、机制、步骤、对比、结论；忽略寒暄、口头禅、重复。\n"
+        "2. 每条尽量保留原文措辞，只删语气词和重复；不要改写成“介绍了…”这类元叙述。\n"
+        "3. 每条一句、≤110 字；保留数字和英文术语（Shell/bash/printf 等）。\n"
         "4. 时间戳只能从下面原文里选，不得编造。\n"
-        "5. summary 用 2–4 句书面语概括这一段。\n"
+        "5. summary 用 2–3 句书面语概括这一段。\n"
         "6. 字幕可能有语音识别错误：按上下文纠正明显术语（如 美元Shell→$SHELL、附进程→父进程），"
         "但不要改变事实或编造内容。\n"
         f"标题：{title}\n"
@@ -134,32 +147,59 @@ def build_map_prompt(title: str, lines: list[str], index: int, total: int) -> st
     )
 
 
+def build_outline_prompt(title: str, lines: list[tuple[int | None, str]]) -> str:
+    body = "\n".join(
+        f"[{_clock(ts)}] {text}" if ts is not None else text for ts, text in lines
+    )
+    return (
+        "下面是一条视频的完整字幕（带时间戳）。请像做阅读理解题一样，按主题整理关键信息，"
+        "目标是读者不用看原片也能掌握内容。\n"
+        "输出 JSON：\n"
+        '{"thesis":"一句话主旨（≤60字）",'
+        '"background":"2-3句：视频要解决什么问题/前提",'
+        '"topics":[{"title":"主题名（用原文概念）",'
+        '"intro":"可选：1句导语",'
+        '"points":[{"text":"关键信息句","t":"mm:ss"}]}],'
+        '"terms":[{"term":"术语","meaning":"原文给出的大白话解释"}],'
+        '"caveats":["前提/反例/风险"]}\n'
+        "要求：\n"
+        "- topics 4–8 个，按视频顺序排列，覆盖开头引入（历史/比喻/问题动机）、中间机制、结尾结论；"
+        "标题用原文概念；\n"
+        "- 每个 topic 3–8 条 points；尽量保留原文措辞，只删口头禅、语气词和重复，"
+        "不要改写成“介绍了…”这类元叙述，不要遗漏前半段；\n"
+        "- 每条是一句完整的话（≤110字）；t 必须从字幕里选（写成 mm:ss），没有把握就不要输出该条；"
+        "同一信息只出现一次；\n"
+        "- terms 只收原文解释过的词；caveats 写原文明确提到的限制。\n"
+        f"标题：{title}\n"
+        f"字幕：\n{body}"
+    )
+
+
 def build_reduce_prompt(title: str, summaries: list[str], points: list[Point]) -> str:
     summary_text = "\n".join(f"- {summary}" for summary in summaries) or "（无）"
     point_text = "\n".join(f"[{point.ts or '[??:??]'}] {point.text}" for point in points)
     return (
-        "你在整理一条视频的学习笔记。目标：读者读完能复述视频的逻辑链、知道怎么用，"
-        "不必再看原片；信息密度优先，不要空话。\n"
-        "输入是各段概括和带时间戳的候选要点。\n"
-        "输出 JSON，字段如下：\n"
-        '{"thesis":"一句主旨：对象+关键结论（≤60字）",'
-        '"background":"2-3句：视频要解决什么问题、前提、为什么值得看",'
-        '"steps":[{"title":"环节名","body":"3-5句：定义/机制/为什么这样做/例子或对比","t":"mm:ss"}],'
-        '"facts":[{"text":"定义/数字/对比/结论","t":"mm:ss"}],'
-        '"actions":["可以直接照做的具体动作"],'
-        '"caveats":["前提、反例、风险"],'
-        '"terms":[{"term":"英文术语","meaning":"中文解释"}]}\n'
+        "你在整理一条视频的提纲式学习笔记。目标：像做阅读理解题一样，**用原文组织关键信息**，"
+        "不要改写成抽象总结。\n"
+        "输入是分块概括和带时间戳的候选信息句。\n"
+        "输出 JSON：\n"
+        '{"thesis":"一句话主旨（≤60字）",'
+        '"background":"2-3句：视频要解决什么问题/前提",'
+        '"topics":[{"title":"主题名（用原文概念）",'
+        '"intro":"可选：1句导语，说明这一段在讲什么",'
+        '"points":[{"text":"关键信息句","t":"mm:ss"}]}],'
+        '"terms":[{"term":"术语","meaning":"原文给出的大白话解释"}],'
+        '"caveats":["前提/反例/风险"]}\n'
         "要求：\n"
-        "- steps 3–6 个，按时间先后排列，每一步讲不同方面；body 必须让零基础能照做："
-        "先一句“这一步做什么”，再写“具体怎么做（命令/工具/界面/参数）”，最后一句“注意什么”；t 必填（mm:ss）；\n"
-        "- facts 5–8 条，写清“是什么/多少/和什么对比”；术语首次出现时用一句大白话解释；\n"
-        "- actions 3–6 条，必须具体到命令、工具名或点击位置，不能写“了解/掌握某某概念”；\n"
-        "- terms 0–12 条，用大白话解释（≤40字），禁止用术语解释术语；\n"
-        "- 信息密度优先：宁可多写一句机制解释，也不要写空话；\n"
-        "- t 只能从候选要点里选，不得编造。\n"
+        "- topics 3–8 个，按视频顺序排列；标题用原文里出现的概念（如“终端的历史”“Shell”）；\n"
+        "- 每个 topic 3–8 条 points；每条尽量保留原文措辞，只删口头禅、重复和语气词，"
+        "不要改写成“介绍了…”这类元叙述，也不要编造原文没有的内容；\n"
+        "- points 的 t 只能从候选时间戳里选；同一个信息只出现一次；\n"
+        "- intro 只写能帮助理解的一句过渡，没有就留空；\n"
+        "- terms 只收原文确实解释过的词，meaning 用原文意思，不要用术语解释术语。\n"
         f"标题：{title}\n"
         f"分块概括：\n{summary_text}\n"
-        f"候选要点：\n{point_text}"
+        f"候选信息句：\n{point_text}"
     )
 
 
@@ -210,9 +250,10 @@ def _parse_map(data: dict) -> dict:
         if not isinstance(raw_point, dict):
             continue
         point_text = str(raw_point.get("text") or "").strip()
-        if not point_text or len(point_text) > 120:
+        if not point_text:
             continue
-        points.append({"text": point_text, "ts_ms": _parse_ts(raw_point.get("t"))})
+        # 原文句子可能较长：截断而不是丢弃，避免整段内容消失
+        points.append({"text": truncate(point_text, 160), "ts_ms": _parse_ts(raw_point.get("t"))})
     return {"summary": str(parsed.get("summary") or "").strip(), "points": points}
 
 
@@ -220,73 +261,44 @@ def _parse_reduce(data: dict, merged: list[Point], base: T0Result) -> T0Result |
     parsed = _json_payload(data)
     thesis = str(parsed.get("thesis") or parsed.get("one_liner") or "").strip()
     background = str(parsed.get("background") or "").strip()
-    raw_steps = parsed.get("steps") or parsed.get("sections")
-    steps: list[Section] = []
-    if isinstance(raw_steps, list):
-        for item in raw_steps[:6]:
+    topics: list[Topic] = []
+    seen: list[str] = []
+    raw_topics = parsed.get("topics") or []
+    if isinstance(raw_topics, list):
+        for item in raw_topics[:8]:
             if not isinstance(item, dict):
                 continue
             title = str(item.get("title") or "").strip()
-            body = str(item.get("body") or "").strip()
-            if title and body:
-                ts_ms = _parse_ts(item.get("t"))
-                steps.append(
-                    Section(
-                        label=title,
-                        text=truncate(body, 320),
+            intro = str(item.get("intro") or "").strip()
+            points: list[Point] = []
+            for raw_point in item.get("points", [])[:8]:
+                if isinstance(raw_point, str):
+                    raw_point = {"text": raw_point}
+                if not isinstance(raw_point, dict):
+                    continue
+                text = str(raw_point.get("text") or "").strip()
+                if not text:
+                    continue
+                text = truncate(text, 180)
+                if any(_similar(text, kept, threshold=0.92) for kept in seen):
+                    continue
+                ts_ms = _parse_ts(raw_point.get("t"))
+                if ts_ms is None:
+                    ts_ms = _match_ts(text, merged)
+                seen.append(text)
+                points.append(
+                    Point(
+                        text=text,
                         ts=f"[{_clock(ts_ms)}]" if ts_ms is not None else "",
                         ts_ms=ts_ms,
                     )
                 )
-    raw_points = parsed.get("facts") or parsed.get("points")
-    facts: list[Point] = []
-    if isinstance(raw_points, list):
-        for item in raw_points[:8]:
-            if isinstance(item, str):
-                item = {"text": item}
-            if not isinstance(item, dict):
-                continue
-            text = str(item.get("text") or "").strip()
-            if not text or len(text) > 140:
-                continue
-            ts_ms = _parse_ts(item.get("t"))
-            if ts_ms is None:
-                ts_ms = _match_ts(text, merged)
-            facts.append(
-                Point(
-                    text=text,
-                    ts=f"[{_clock(ts_ms)}]" if ts_ms is not None else "",
-                    ts_ms=ts_ms,
-                )
-            )
-    if not thesis or not steps:
+            if title and points:
+                topics.append(Topic(title=title, points=points, intro=intro))
+    if not thesis or not topics:
         return None
-    steps.sort(key=lambda step: (step.ts_ms is None, step.ts_ms or 0))
-    unique_steps: list[Section] = []
-    for step in steps:
-        if any(_similar(step.text, kept.text, threshold=0.92) for kept in unique_steps):
-            continue
-        unique_steps.append(step)
-    steps = unique_steps
-    step_texts = [step.text for step in steps]
-    unique_facts: list[Point] = []
-    for fact in facts:
-        if any(_similar(fact.text, kept.text, threshold=0.9) for kept in unique_facts):
-            continue
-        unique_facts.append(fact)
-    facts = unique_facts
-    facts.sort(key=lambda fact: (fact.ts_ms is None, fact.ts_ms or 0))
-    raw_actions = [str(item).strip() for item in parsed.get("actions", []) if str(item).strip()]
-    actions = [
-        action
-        for action in raw_actions
-        if len(action) >= 6 and not _too_similar(action, step_texts)
-    ][:4]
-    raw_caveats = [str(item).strip() for item in parsed.get("caveats", []) if str(item).strip()]
-    caveats = [
-        item for item in raw_caveats
-        if any(key in item for key in ("局限", "风险", "不足", "前提", "无法", "不能", "不适用"))
-    ][:3]
+    all_points = [point for topic in topics for point in topic.points]
+    caveats = [str(item).strip() for item in parsed.get("caveats", []) if str(item).strip()][:3]
     if not caveats:
         caveats = ["视频没有明确说明适用边界或局限。"]
     terms: list[tuple[str, str]] = []
@@ -300,18 +312,69 @@ def _parse_reduce(data: dict, merged: list[Point], base: T0Result) -> T0Result |
         base,
         one_liner=thesis,
         background=background or base.one_liner,
-        steps=steps,
-        sections=steps,
-        points=facts or merged,
-        actions=actions,
-        terms=terms[:8],
+        topics=topics,
+        steps=[],
+        sections=[],
+        points=all_points,
         limitations=caveats,
-        strength=3.5,
+        terms=terms[:12],
+        strength=3.6,
     )
+
+
+def _assign_timestamps(result: T0Result, lines: list[tuple[int | None, str]]) -> T0Result:
+    """模型没给时间戳时，用原文相似度把每条要点映射回字幕时间点。"""
+    candidates = [(ts, text) for ts, text in lines if ts is not None]
+    if not candidates or not result.topics:
+        return result
+    for topic in result.topics:
+        for point in topic.points:
+            if point.ts_ms is not None:
+                continue
+            best_ts = None
+            best_score = 0.0
+            for ts, text in candidates:
+                score = _overlap(point.text, text)
+                if score > best_score:
+                    best_score, best_ts = score, ts
+            if best_ts is not None and best_score >= 0.45:
+                point.ts_ms = best_ts
+                point.ts = f"[{_clock(best_ts)}]"
+    return result
+
+
+def _overlap(a: str, b: str) -> float:
+    sa, sb = set(_PUNCT.sub("", a)), set(_PUNCT.sub("", b))
+    if not sa or not sb:
+        return 0.0
+    return len(sa & sb) / min(len(sa), len(sb))
+
+
+def _add_missing(result: T0Result, merged: list[Point]) -> T0Result:
+    """模型归纳时容易漏掉前半段：把没被任何主题覆盖的候选句补到「补充信息」。"""
+    if not result.topics:
+        return result
+    covered = [point.text for topic in result.topics for point in topic.points]
+    missing: list[Point] = []
+    for point in merged:
+        if any(_similar(point.text, text, threshold=0.75) for text in covered):
+            continue
+        if any(_similar(point.text, kept.text, threshold=0.85) for kept in missing):
+            continue
+        missing.append(point)
+    if not missing:
+        return result
+    missing.sort(key=lambda point: (point.ts_ms is None, point.ts_ms or 0))
+    topics = list(result.topics) + [
+        Topic(title="补充信息", intro="前面主题没有覆盖到的原文要点。", points=missing[:12])
+    ]
+    return replace(result, topics=topics, points=list(result.points) + missing[:12])
 
 
 def _ensure_depth(result: T0Result, map_sections: list[Section], merged: list[Point]) -> T0Result:
     """模型偶尔只给 1 个步骤/2 条事实：用分块概括和地图要点补齐，保证可学。"""
+    if result.topics:
+        return result
     steps = list(result.steps)
     for section in map_sections:
         if len(steps) >= 4:
