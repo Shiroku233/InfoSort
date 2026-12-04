@@ -85,6 +85,24 @@ def test_reimport_marks_stale_description_as_needs_text(
         db.close()
 
 
+def test_reimport_marks_legacy_short_article_as_needs_text(
+    data_root: Path, bili_json: Path
+) -> None:
+    db = Db(data_root / "infosort.db")
+    try:
+        ingest(db, importers.load(bili_json), bili_json)
+        item = next(row for row in db.list_items() if "收藏系统" in row["title"])
+        # 模拟旧版本：简介被存成 article，状态 ready
+        db.set_text_kind(item["id"], "article")
+        db.set_item_status(item["id"], "ready")
+        stats = ingest(db, importers.load(bili_json), bili_json)
+        assert stats.downgraded >= 1
+        assert db.get_item(item["id"])["status"] == "needs_text"
+        assert db.get_text(item["id"])["kind"] == "description"
+    finally:
+        db.close()
+
+
 def test_collection_created(data_root: Path, bili_json: Path) -> None:
     db = Db(data_root / "infosort.db")
     try:

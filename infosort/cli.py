@@ -108,11 +108,15 @@ def _cmd_import(args: argparse.Namespace) -> int:
     with _open_db(args) as db:
         stats = ingest(db, result, args.path)
         rows = db.list_items(limit=args.preview)
+        counts = {
+            row["status"]: row["n"]
+            for row in db.conn.execute("SELECT status, COUNT(*) AS n FROM items GROUP BY status")
+        }
     print(
         f"导入完成：{stats.total} 条，新增 {stats.created}，补全文本 {stats.upgraded}，"
         f"标回缺字幕 {stats.downgraded}，重复跳过 {stats.skipped}"
     )
-    print(f"待补文本(needs_text) {stats.needs_text} · 待核对(needs_review) {stats.needs_review}")
+    print("库内：" + "，".join(f"{key}={value}" for key, value in sorted(counts.items())))
     log.get_logger().info(
         "import created=%d skipped=%d needs_text=%d",
         stats.created,

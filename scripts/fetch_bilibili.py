@@ -109,6 +109,7 @@ def main() -> int:
         choices=["chrome", "edge", "firefox", "chromium", "brave", "opera", "vivaldi"],
         help="B 站字幕通常要登录：让 yt-dlp 读你浏览器的登录态（InfoSort 本身不接触 Cookie）",
     )
+    parser.add_argument("--cookies", help="用导出的 cookies.txt（浏览器读不到时用）")
     args = parser.parse_args()
 
     urls: list[str] = list(args.urls)
@@ -160,6 +161,8 @@ def main() -> int:
         ]
         if args.cookies_from_browser:
             command += ["--cookies-from-browser", args.cookies_from_browser]
+        if args.cookies:
+            command += ["--cookies", str(Path(args.cookies).expanduser())]
         command.append(url)
         result = subprocess.run(command, check=False)
         if result.returncode == 0:

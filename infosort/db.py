@@ -423,6 +423,10 @@ class Db:
         self.conn.execute("UPDATE items SET status=? WHERE id=?", (status, item_id))
         self.conn.commit()
 
+    def set_text_kind(self, item_id: str, kind: str) -> None:
+        self.conn.execute("UPDATE texts SET kind=? WHERE item_id=?", (kind, item_id))
+        self.conn.commit()
+
     # -- 设置 -------------------------------------------------------------
     def get_setting(self, key: str, default: str | None = None) -> str | None:
         row = self.conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()

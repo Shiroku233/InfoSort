@@ -49,7 +49,7 @@ def ingest(db: Db, result: ImportResult, path: str | Path) -> IngestStats:
             stats.skipped += 1
             if _upgrade_content(db, item_id, imported, item["title"]):
                 stats.upgraded += 1
-            elif _mark_description_only(db, item_id):
+            elif _mark_description_only(db, item_id, imported):
                 stats.downgraded += 1
             continue
         stats.created += 1
@@ -84,15 +84,24 @@ def _upgrade_content(db: Db, item_id: str, imported: ImportedItem, title: str) -
     return True
 
 
-def _mark_description_only(db: Db, item_id: str) -> bool:
-    """历史数据：只有简介却标了 ready 的，下一次导入时纠正为 needs_text。"""
+def _mark_description_only(db: Db, item_id: str, imported: ImportedItem) -> bool:
+    """本次导入只有简介（description）时，把库里同一条从 ready 纠正为 needs_text。
+
+    旧版本把 BiliShelf 的简介存成了 article；重新导入 BiliShelf 时靠
+    content_type=description 这个信号纠正，不靠字数猜。
+    """
+    if imported.content_type != "description":
+        return False
     text = db.get_text(item_id)
-    if text and text["kind"] == "description":
-        item = db.get_item(item_id)
-        if item and item["status"] == "ready":
-            db.set_item_status(item_id, "needs_text")
-            return True
-    return False
+    item = db.get_item(item_id)
+    if text is None or item is None or item["status"] != "ready":
+        return False
+    if text["kind"] == "subtitle":
+        return False
+    if text["kind"] == "article":
+        db.set_text_kind(item_id, "description")
+    db.set_item_status(item_id, "needs_text")
+    return True
 
 
 def _store_content(db: Db, item_id: str, imported: ImportedItem, title: str) -> None:
