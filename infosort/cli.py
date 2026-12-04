@@ -110,7 +110,7 @@ def _cmd_import(args: argparse.Namespace) -> int:
         rows = db.list_items(limit=args.preview)
     print(
         f"导入完成：{stats.total} 条，新增 {stats.created}，补全文本 {stats.upgraded}，"
-        f"重复跳过 {stats.skipped}"
+        f"标回缺字幕 {stats.downgraded}，重复跳过 {stats.skipped}"
     )
     print(f"待补文本(needs_text) {stats.needs_text} · 待核对(needs_review) {stats.needs_review}")
     log.get_logger().info(

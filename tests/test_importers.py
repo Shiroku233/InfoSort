@@ -53,6 +53,30 @@ def test_markdown_frontmatter_and_heading_fallback(md_dir: Path) -> None:
     assert fallback.title == "一篇没有 frontmatter 的文章"
 
 
+def test_ytdlp_prefers_ai_subtitles(work_dir: Path) -> None:
+    folder = work_dir / "ai-subs"
+    folder.mkdir()
+    (folder / "视频.info.json").write_text(
+        json.dumps(
+            {
+                "id": "BV1aa411c7mZ",
+                "title": "视频",
+                "webpage_url": "https://www.bilibili.com/video/BV1aa411c7mZ",
+                "duration": 300,
+                "extractor_key": "BiliBili",
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    (folder / "视频.ai-zh.vtt").write_text(
+        "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nAI 字幕内容。\n", encoding="utf-8"
+    )
+    item = importers.load(folder).items[0]
+    assert item.lang == "ai-zh"
+    assert "AI 字幕内容" in item.content
+
+
 def test_ytdlp_multipart_gets_unique_id(work_dir: Path) -> None:
     folder = work_dir / "course"
     folder.mkdir()

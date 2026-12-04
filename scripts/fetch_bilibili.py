@@ -104,6 +104,11 @@ def main() -> int:
     parser.add_argument("--out", default=str(DEFAULT_OUT), help="输出目录")
     parser.add_argument("--dry-run", action="store_true", help="只列出要抓的链接")
     parser.add_argument("--force", action="store_true", help="已有 info.json 也重抓")
+    parser.add_argument(
+        "--cookies-from-browser",
+        choices=["chrome", "edge", "firefox", "chromium", "brave", "opera", "vivaldi"],
+        help="B 站字幕通常要登录：让 yt-dlp 读你浏览器的登录态（InfoSort 本身不接触 Cookie）",
+    )
     args = parser.parse_args()
 
     urls: list[str] = list(args.urls)
@@ -140,23 +145,23 @@ def main() -> int:
             print(f"跳过（已有）：{url}")
             continue
         print(f"抓取：{url}", flush=True)
-        result = subprocess.run(
-            [
-                ytdlp,
-                "--write-info-json",
-                "--write-subs",
-                "--write-auto-subs",
-                "--sub-langs",
-                "zh-Hans,zh-CN,zh,en",
-                "--convert-subs",
-                "vtt",
-                "--skip-download",
-                "-o",
-                str(out_dir / "%(id)s" / "%(title)s.%(ext)s"),
-                url,
-            ],
-            check=False,
-        )
+        command = [
+            ytdlp,
+            "--write-info-json",
+            "--write-subs",
+            "--write-auto-subs",
+            "--sub-langs",
+            "zh-Hans,zh-CN,zh,zh-Hant,ai-zh,ai-en,en",
+            "--convert-subs",
+            "vtt",
+            "--skip-download",
+            "-o",
+            str(out_dir / "%(id)s" / "%(title)s.%(ext)s"),
+        ]
+        if args.cookies_from_browser:
+            command += ["--cookies-from-browser", args.cookies_from_browser]
+        command.append(url)
+        result = subprocess.run(command, check=False)
         if result.returncode == 0:
             fetched += 1
         else:
@@ -169,6 +174,11 @@ def main() -> int:
     print(f"当前目录共有 {len(infos)} 个 info.json，{len(subs)} 个字幕文件")
     if len(infos) > len(subs):
         print("提示：部分视频没有字幕，导入后会标 needs_text（只做标题级摘要）。")
+    if subs == [] and infos:
+        print(
+            "提示：一个字幕都没抓到。B 站字幕通常需要登录，"
+            "重试时加 --cookies-from-browser chrome（或 edge），让 yt-dlp 用浏览器登录态。"
+        )
     if failed:
         print("失败的多半是需要登录/被限流，可稍后重试或换视频。")
     return 1 if failed else 0

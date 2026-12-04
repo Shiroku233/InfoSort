@@ -17,6 +17,7 @@ class IngestStats:
     created: int = 0
     skipped: int = 0
     upgraded: int = 0
+    downgraded: int = 0
     needs_text: int = 0
     needs_review: int = 0
     collections: list[str] = field(default_factory=list)
@@ -28,6 +29,7 @@ class IngestStats:
             "created": self.created,
             "skipped": self.skipped,
             "upgraded": self.upgraded,
+            "downgraded": self.downgraded,
             "needs_text": self.needs_text,
             "needs_review": self.needs_review,
         }
@@ -47,6 +49,8 @@ def ingest(db: Db, result: ImportResult, path: str | Path) -> IngestStats:
             stats.skipped += 1
             if _upgrade_content(db, item_id, imported, item["title"]):
                 stats.upgraded += 1
+            elif _mark_description_only(db, item_id):
+                stats.downgraded += 1
             continue
         stats.created += 1
         _store_content(db, item_id, imported, item["title"])
@@ -78,6 +82,17 @@ def _upgrade_content(db: Db, item_id: str, imported: ImportedItem, title: str) -
     db.conn.commit()
     db.index_item(item_id, title, imported.content)
     return True
+
+
+def _mark_description_only(db: Db, item_id: str) -> bool:
+    """历史数据：只有简介却标了 ready 的，下一次导入时纠正为 needs_text。"""
+    text = db.get_text(item_id)
+    if text and text["kind"] == "description":
+        item = db.get_item(item_id)
+        if item and item["status"] == "ready":
+            db.set_item_status(item_id, "needs_text")
+            return True
+    return False
 
 
 def _store_content(db: Db, item_id: str, imported: ImportedItem, title: str) -> None:

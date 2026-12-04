@@ -10,7 +10,7 @@ from ..text import detect_platform, normalize_url, parse_duration
 from .base import ImportedItem, ImportResult, pick
 
 SOURCE_TOOL = "yt-dlp"
-_LANG_PRIORITY = ("zh-hans", "zh-cn", "zh", "zh-hant", "zh-tw", "en")
+_LANG_PRIORITY = ("zh-hans", "zh-cn", "zh", "ai-zh", "zh-hant", "zh-tw", "en", "ai-en")
 
 
 def load(path: str | Path) -> ImportResult:

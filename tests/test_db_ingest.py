@@ -70,6 +70,21 @@ def test_reimport_upgrades_description_to_subtitle(
         db.close()
 
 
+def test_reimport_marks_stale_description_as_needs_text(
+    data_root: Path, bili_json: Path
+) -> None:
+    db = Db(data_root / "infosort.db")
+    try:
+        ingest(db, importers.load(bili_json), bili_json)
+        item = next(row for row in db.list_items() if "收藏系统" in row["title"])
+        db.set_item_status(item["id"], "ready")  # 模拟旧版本留下的错误状态
+        stats = ingest(db, importers.load(bili_json), bili_json)
+        assert stats.downgraded >= 1
+        assert db.get_item(item["id"])["status"] == "needs_text"
+    finally:
+        db.close()
+
+
 def test_collection_created(data_root: Path, bili_json: Path) -> None:
     db = Db(data_root / "infosort.db")
     try:
