@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, importers
-from .config import Policy, data_root, db_path, output_dir
+from .config import Policy, data_root, db_path, output_dir, t1_model
 from .db import Db
 from .ingest import ingest
 from .policy import PolicyError
@@ -206,6 +206,14 @@ def _cmd_summarize(args: argparse.Namespace) -> int:
             return 2
 
     print(f"完成：{len(outcome.paths)} 个文件，用时 {outcome.elapsed_ms / 1000:.1f}s")
+    if args.t1:
+        if outcome.t1_available:
+            print(
+                f"T1：改写 {outcome.t1_used} 条，降级 T0 {outcome.t1_fallback} 条"
+                f"（模型 {t1_model()}）"
+            )
+        else:
+            print("T1：Ollama 不可用，已全部降级 T0（不影响主流程）")
     for path in outcome.paths:
         print(f"  + {path}")
     return 0

@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .config import Policy
+from .config import Policy, t1_model
 from .db import Db
 from .digest import DigestEntry, auto_theme, build_digest
 from .ids import new_ulid
@@ -14,6 +14,7 @@ from .policy import Decision, Estimate, PolicyError, check, estimate
 from .render import render_item
 from .subtitles import Segment
 from .summarize import summarize
+from .summarize import t1 as t1_service
 from .timeutil import date_stamp, to_iso_z, utc_now
 from .writer import write_markdown
 
@@ -24,6 +25,9 @@ class RunOutcome:
     paths: list[Path] = field(default_factory=list)
     elapsed_ms: int = 0
     estimate: Estimate | None = None
+    t1_available: bool = False
+    t1_used: int = 0
+    t1_fallback: int = 0
 
 
 def load_texts(db: Db, items: list) -> dict[str, str]:
@@ -110,6 +114,9 @@ def execute_run(
     started = time.perf_counter()
     run_id = db.start_run(selection, policy.as_dict())
     written: list[Path] = []
+    use_t1 = bool(t1) and style != "digest"
+    t1_available = t1_service.available() if use_t1 else False
+    stats = {"t1_used": 0, "t1_fallback": 0}
     try:
         if style == "digest":
             written.append(
@@ -121,7 +128,8 @@ def execute_run(
             for item in items:
                 written.append(
                     _write_single(db, item, texts[item["id"]], style=style,
-                                  out_root=Path(out_root), run_id=run_id)
+                                  out_root=Path(out_root), run_id=run_id,
+                                  t1_available=t1_available, stats=stats)
                 )
     except Exception as exc:
         db.finish_run(run_id, "failed", str(exc))
@@ -132,11 +140,19 @@ def execute_run(
         items=len(items),
         total_duration_sec=est.total_duration_sec,
         chunks=est.chunks,
-        llm_calls=est.llm_calls,
+        llm_calls=stats["t1_used"],
         elapsed_ms=elapsed_ms,
     )
     db.finish_run(run_id, "ok")
-    return RunOutcome(run_id=run_id, paths=written, elapsed_ms=elapsed_ms, estimate=est)
+    return RunOutcome(
+        run_id=run_id,
+        paths=written,
+        elapsed_ms=elapsed_ms,
+        estimate=est,
+        t1_available=t1_available,
+        t1_used=stats["t1_used"],
+        t1_fallback=stats["t1_fallback"],
+    )
 
 
 def _write_single(
@@ -147,11 +163,21 @@ def _write_single(
     style: str,
     out_root: Path,
     run_id: str,
+    t1_available: bool,
+    stats: dict,
 ) -> Path:
     summary = summarize(item["title"], text, load_segments(db, item["id"]), style)
-    md = render_item(item, summary, style=style, tags=summary.keywords[:3] or None)
+    model = "none"
+    if t1_available:
+        try:
+            summary = t1_service.rewrite(summary, item["title"], style)
+            model = t1_model()
+            stats["t1_used"] += 1
+        except t1_service.T1Unavailable:
+            stats["t1_fallback"] += 1
+    md = render_item(item, summary, style=style, model=model, tags=summary.keywords[:3] or None)
     path = write_markdown(out_root, item, md)
-    db.add_summary(item_id=item["id"], run_id=run_id, style=style, content_md=md)
+    db.add_summary(item_id=item["id"], run_id=run_id, style=style, content_md=md, model=model)
     db.set_item_status(item["id"], "summarized")
     return path
 

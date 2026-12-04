@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__, importers
-from .config import Policy, data_root, db_path, output_dir
+from .config import Policy, data_root, db_path, ollama_url, output_dir, t1_model
 from .db import Db
 from .ingest import ingest
 from .policy import PolicyError
@@ -44,7 +44,7 @@ class SettingsRequest(BaseModel):
 
 
 def create_app(data_dir: str | Path | None = None) -> FastAPI:
-    root = Path(data_dir) if data_dir else data_root()
+    root = (Path(data_dir) if data_dir else data_root()).resolve()
     app = FastAPI(
         title="InfoSort",
         version=__version__,
@@ -252,6 +252,9 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             "paths": [str(path) for path in outcome.paths],
             "elapsed_ms": outcome.elapsed_ms,
             "count": len(outcome.paths),
+            "t1_available": outcome.t1_available,
+            "t1_used": outcome.t1_used,
+            "t1_fallback": outcome.t1_fallback,
         }
 
     @app.get("/api/runs")
@@ -268,6 +271,8 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         return {
             "output_dir": db.get_setting("output_dir", str(output_dir(root))),
             "t1_enabled": db.get_setting("t1_enabled", "0") == "1",
+            "ollama_url": ollama_url(),
+            "t1_model": t1_model(),
             "policy": Policy().as_dict(),
         }
 

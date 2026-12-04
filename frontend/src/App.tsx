@@ -507,7 +507,7 @@ export default function App() {
                 checked={settings.t1_enabled}
                 onChange={(event) => void handleSaveSettings({ t1_enabled: event.target.checked })}
               />
-              启用 T1（本地 Ollama；不可用时自动降级 T0，尚未接入）
+              启用 T1（本地 Ollama 3B；首次使用前先 `ollama pull qwen2.5:3b`，不可用自动降级 T0）
             </label>
             <div className="limits">
               <h3>硬限制</h3>

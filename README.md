@@ -4,7 +4,7 @@
 >
 > InfoSort 不采集内容：它只导入你用现有开源工具导出的文件，做轻量提炼，写出 `.md`。
 
-**状态**：v0.6 已开工（2026-12-04）。文档与约定冻结；v0.1 代码骨架跑通（导入 / 库 / 限制 / T0 / CLI / 本地 API / Web UI），打包与 T1 未开始。
+**状态**：v0.7 已开工（2026-12-04）。文档与约定冻结；v0.1 骨架跑通（导入 / 库 / 限制 / T0 / T1 可选 / CLI / 本地 API / Web UI），打包未开始。
 **一句话**：**不做采集器，做采集器的下游；不追求全自动，追求“选中的内容真的被消化”。**
 
 ---
@@ -144,3 +144,16 @@ npm run build      # 产物 frontend/dist，会被 infosort serve 直接托管
 - 页面：导入（预览/确认）、库（搜索/筛选/勾选）、运行（模板/估算/拦截/结果）、设置（输出目录、T1 开关）。
 - 构建完成后 `uv run python -m infosort serve` 打开 `http://127.0.0.1:8765` 就是完整界面；未构建时 `/` 返回 JSON 提示。
 - 样式暂时用原生 CSS（docs/04 的 Tailwind + shadcn 留到稳定后再替换，不影响功能）。
+
+---
+
+## 10. T1 本地模型（可选）
+
+```powershell
+ollama pull qwen2.5:3b          # 先自己装 Ollama（模型约 2 GB，不进 InfoSort）
+uv run python -m infosort summarize --ids <id> --t1
+```
+
+- T1 只改写 T0 已经抽到的要点，**时间戳沿用 T0 原句**；要求模型输出 JSON，非 JSON/越界/超时/Ollama 没开都**自动降级 T0**。
+- 只连 `127.0.0.1:11434`；模型可用 `INFOSORT_T1_MODEL` 覆盖（默认 `qwen2.5:3b`），Web UI 设置页有开关。
+- 单次 T1 调用上限仍由 policy 控制（≤40 次/运行，4 次/条）；digest 暂只汇总 T0（多条改写留到后续）。

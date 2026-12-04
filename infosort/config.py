@@ -58,3 +58,13 @@ def output_dir(root: Path | None = None) -> Path:
 
 def templates_dir() -> Path:
     return Path(__file__).resolve().parent / "templates"
+
+
+def ollama_url() -> str:
+    """T1 本地模型地址（默认 Ollama；只连本机）。"""
+    return os.environ.get("INFOSORT_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+
+
+def t1_model() -> str:
+    """T1 默认模型（3B；7B 可用 INFOSORT_T1_MODEL 覆盖）。"""
+    return os.environ.get("INFOSORT_T1_MODEL", "qwen2.5:3b")
