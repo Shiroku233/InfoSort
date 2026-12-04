@@ -12,7 +12,7 @@ from typing import Any
 import yaml
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from .config import MAX_OUTPUT_CHARS, templates_dir
+from .config import MAX_OUTPUT_CHARS, MAX_OUTPUT_CHARS_T1, templates_dir
 from .summarize.t0 import T0Result
 from .text import timestamp_url
 from .timeutil import local_display, to_iso_z, utc_now
@@ -108,13 +108,24 @@ def render_item(
         "created_at": local_display(created),
     }
     body = _render(template, base_context, points, sections)
-    limit = MAX_OUTPUT_CHARS.get(style)
+    limits = MAX_OUTPUT_CHARS if model == "none" else MAX_OUTPUT_CHARS_T1
+    limit = limits.get(style)
     if limit:
-        while len(body) > limit and (sections or len(points) > 3):
-            if sections:
-                sections.pop()
-            else:
-                points.pop()
+        while len(body) > limit:
+            if model == "none":
+                if sections:
+                    sections.pop()
+                elif len(points) > 3:
+                    points.pop()
+                else:
+                    break
+            else:  # T1：优先保留「关键内容」分节，先砍要点
+                if len(points) > 3:
+                    points.pop()
+                elif len(sections) > 1:
+                    sections.pop()
+                else:
+                    break
             body = _render(template, base_context, points, sections)
     front = frontmatter(
         item_frontmatter(item, style=style, created_at=created, model=model, tags=tags)

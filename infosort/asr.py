@@ -173,7 +173,13 @@ def transcribe(
     audio = _decode_audio(path)
 
     def run(active_model: Any) -> list[Segment]:
-        prompt = "以下是普通话的句子，请使用简体中文。" if (language or "").startswith("zh") else None
+        if (language or "").startswith("zh"):
+            prompt = os.environ.get("INFOSORT_ASR_PROMPT") or (
+                "以下是一段中文技术讲解，涉及 Shell、Linux、内核、进程、DLL、环境变量等术语；"
+                "请用简体中文转写，英文术语保留原文，不要翻译。"
+            )
+        else:
+            prompt = None
         segments, _info = active_model.transcribe(
             audio,
             language=language or None,

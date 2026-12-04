@@ -58,7 +58,7 @@ def test_analyze_single_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(t1.httpx, "post", lambda *args, **kwargs: FakeResponse(200, payload))
     text = "收藏是队列，不是仓库。"
     outcome = t1.analyze("标题", text, None, "standard")
-    assert outcome.calls == 1
+    assert outcome.calls == 2  # 1 次 map + 1 次 reduce（reduce 失败回退 map）
     assert outcome.result.points[0].text.startswith("收藏是队列")
     assert outcome.result.points[0].ts == "[00:12]"
     assert outcome.result.points[0].ts_ms == 12_000
@@ -66,30 +66,68 @@ def test_analyze_single_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
     assert outcome.result.one_liner == "这一段讲收藏要变成队列。"
 
 
-def test_analyze_chunks_and_merges(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_analyze_chunks_and_reduce(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
     calls: list[int] = []
+    reduce_payload = {
+        "response": json.dumps(
+            {
+                "one_liner": "收藏要变成队列，并且每周只处理五条。",
+                "sections": [
+                    {"title": "收藏的本质", "body": "收藏不是仓库，而是待处理队列。"},
+                    {"title": "处理节奏", "body": "每周只从稍后看里取五条处理。"},
+                ],
+                "points": [
+                    {"text": "收藏不是仓库而是队列", "t": "00:30"},
+                    {"text": "每周只处理五条", "t": "02:00"},
+                ],
+                "limitations": ["依赖自我判断"],
+            },
+            ensure_ascii=False,
+        )
+    }
 
     def fake_post(*args: object, **kwargs: object) -> FakeResponse:
         calls.append(1)
-        index = len(calls)
-        point = "把收藏变成队列，而不是仓库" if index == 1 else "每周只处理五条高价值内容"
-        return FakeResponse(
-            200,
-            _map_payload(f"第 {index} 段概括。", [(point, f"0{index}:00")]),
-        )
+        if len(calls) == 1:
+            return FakeResponse(
+                200, _map_payload("第一段讲队列。", [("收藏是队列", "00:30")])
+            )
+        if len(calls) == 2:
+            return FakeResponse(
+                200, _map_payload("第二段讲处理节奏。", [("每周只处理五条", "02:00")])
+            )
+        return FakeResponse(200, reduce_payload)
 
     monkeypatch.setattr(t1.httpx, "post", fake_post)
     segments = [
         Segment(0, 1000, "因此第一条要点是把收藏变成队列。" * 100),
         Segment(60_000, 61_000, "因此第二条要点是每周只处理五条。" * 100),
     ]
-    outcome = t1.analyze("标题", " ".join(s.text for s in segments), segments, "standard", max_calls=2)
+    outcome = t1.analyze(
+        "标题", " ".join(s.text for s in segments), segments, "standard", max_calls=3
+    )
+    assert outcome.calls == 3
+    assert [section.label for section in outcome.result.sections] == ["收藏的本质", "处理节奏"]
+    assert [point.ts for point in outcome.result.points] == ["[00:30]", "[02:00]"]
+    assert outcome.result.one_liner.startswith("收藏要变成队列")
+
+
+def test_analyze_reduce_failure_falls_back_to_map(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+
+    def fake_post(*args: object, **kwargs: object) -> FakeResponse:
+        calls.append(1)
+        if len(calls) == 1:
+            return FakeResponse(200, _map_payload("第一段概括。", [("第一条要点", "00:10")]))
+        return FakeResponse(200, {"response": "不是 JSON"})
+
+    monkeypatch.setattr(t1.httpx, "post", fake_post)
+    outcome = t1.analyze("标题", "因此这是一段足够长的字幕文本。", None, "standard")
     assert outcome.calls == 2
-    assert len(calls) == 2
-    assert len(outcome.result.sections) == 2
-    assert len(outcome.result.points) == 2
-    assert outcome.result.points[0].ts == "[01:00]"
-    assert outcome.result.points[1].ts == "[02:00]"
+    assert outcome.result.points[0].text == "第一条要点"
+    assert outcome.result.sections
 
 
 def test_analyze_rejects_invalid_json(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -118,7 +156,7 @@ def test_analyze_raises_when_no_points(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_prompt_rules() -> None:
     prompt = t1.build_map_prompt("标题", ["[01:00] 因此要控制数量"], 1, 2)
     assert "不得编造" in prompt
-    assert "时间戳必须从下面原文里选" in prompt
+    assert "时间戳只能从下面原文里选" in prompt
     assert "只输出 JSON" in prompt
 
 

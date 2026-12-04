@@ -2,6 +2,8 @@
 
 约束（docs/04 §3.3、docs/09 §3）：只连本机；单条 ≤4 次调用；超时/不可用/输出不合法
 一律抛 T1Unavailable，由调用方降级 T0。时间戳只能来自输入字幕，模型不得编造。
+
+流程：字幕 → 分块 map（每块概括 + 要点）→ reduce（整篇结构 + 关键要点）→ T0Result。
 """
 
 from __future__ import annotations
@@ -17,9 +19,10 @@ from ..subtitles import Segment
 from ..text import split_sentences, truncate
 from .t0 import Point, Section, T0Result, summarize
 
-MAX_POINTS = {"brief": 5, "standard": 8, "digest": 8}
-CHUNK_CHARS = 6000
-MAX_POINTS_PER_CHUNK = 6
+MAX_POINTS = {"brief": 5, "standard": 6, "digest": 8}
+CHUNK_CHARS = 8000
+MAP_POINTS = 6
+NUM_CTX = 16384
 
 _TS = re.compile(r"\[?(\d{1,2}):(\d{2})(?::(\d{2}))?\]?")
 _PUNCT = re.compile(r"[\s，。！？、；：\"'（）()\[\]【】,.!?;:]+")
@@ -54,57 +57,70 @@ def analyze(
     timeout: float = 180.0,
     max_calls: int = 4,
 ) -> AnalyzeOutcome:
-    """字幕 → 分块 → 每块提炼 JSON 要点 → 合并；调用次数 ≤ max_calls。"""
+    """字幕 → 分块提炼 → 整篇合并；总调用次数 ≤ max_calls。"""
     text = (text or "").strip()
     if not text:
         raise T1Unavailable("没有可提炼的文本")
     model = model or t1_model()
     base = summarize(title, text, segments, style)  # T0 提供原话/局限/关键词
     lines = _timestamped_lines(text, segments)
-    chunks = _chunk_lines(lines, max_calls)
-    points: list[tuple[str, int | None]] = []
-    sections: list[Section] = []
+    chunks = _chunk_lines(lines, max(1, max_calls - 1))
+    points: list[dict] = []
+    summaries: list[str] = []
+    map_sections: list[Section] = []
     for index, chunk in enumerate(chunks):
         prompt = build_map_prompt(title, chunk["lines"], index + 1, len(chunks))
-        data = _call(prompt, model, timeout)
-        parsed = _parse_map(data)
-        for item in parsed["points"]:
-            points.append((item["text"], item["ts_ms"] or chunk["start_ms"]))
+        parsed = _parse_map(_call(prompt, model, timeout))
+        points.extend(parsed["points"])
         if parsed["summary"]:
-            sections.append(
+            summaries.append(parsed["summary"])
+            map_sections.append(
                 Section(
                     label=_label(chunk["start_ms"]),
                     text=truncate(parsed["summary"], 220),
                     ts=_label(chunk["start_ms"]),
                 )
             )
-    merged = _merge_points(points, MAX_POINTS.get(style, 8))
+    merged = _merge_points(points, 10)
+    calls = len(chunks)
     if not merged:
         raise T1Unavailable("模型没有产出可用要点")
-    one_liner = _one_liner(sections, merged, base)
+
+    # 有预算时再做一次 reduce：整篇结构 + 精选要点；失败则退回 map 结果
+    if max_calls > calls:
+        try:
+            reduced = _call(build_reduce_prompt(title, summaries, merged), model, timeout)
+            calls += 1
+            final = _parse_reduce(reduced, merged, base)
+            if final is not None:
+                return AnalyzeOutcome(final, calls)
+        except T1Unavailable:
+            pass
+
+    one_liner = _one_liner(map_sections, merged, base)
     return AnalyzeOutcome(
         result=replace(
             base,
             one_liner=one_liner,
             points=merged,
-            sections=sections or base.sections,
+            sections=map_sections or base.sections,
             strength=3.0,
         ),
-        calls=len(chunks),
+        calls=calls,
     )
 
 
-# -- prompt / 解析 ---------------------------------------------------------
+# -- prompts ---------------------------------------------------------------
 def build_map_prompt(title: str, lines: list[str], index: int, total: int) -> str:
     body = "\n".join(lines)
     return (
-        "你在为一条中文视频写学习笔记。下面是带时间戳的字幕片段"
+        "你在为一条中文技术视频写学习笔记。下面是带时间戳的字幕片段"
         f"（第 {index}/{total} 段）。\n"
         "要求：\n"
-        "1. 只提取对理解内容有用的信息：结论、方法、步骤、数字、术语；\n"
-        "2. 不要复述“大家好/我们来看/这个那个”等口语和填充词；\n"
-        "3. 每条要点 ≤80 字，保留数字和专有名词；\n"
-        "4. 时间戳必须从下面原文里选，不得编造；\n"
+        "1. 只提取知识性内容：概念、机制、步骤、对比、结论；忽略寒暄、口头禅、重复。\n"
+        "2. 每条要点必须是完整的一句话（说明“是什么/为什么/怎么做”），不能只是名词短语。\n"
+        "3. 每条 ≤80 字；保留数字和英文术语（Shell/bash/printf 等）。\n"
+        "4. 时间戳只能从下面原文里选，不得编造。\n"
         "5. summary 用 2–4 句书面语概括这一段。\n"
         f"标题：{title}\n"
         f"字幕：\n{body}\n"
@@ -112,22 +128,40 @@ def build_map_prompt(title: str, lines: list[str], index: int, total: int) -> st
     )
 
 
-def build_prompt(result: T0Result, title: str, style: str) -> str:  # 兼容旧接口
-    points = "\n".join(f"[{index}] {point.text}" for index, point in enumerate(result.points))
+def build_reduce_prompt(title: str, summaries: list[str], points: list[Point]) -> str:
+    summary_text = "\n".join(f"- {summary}" for summary in summaries) or "（无）"
+    point_text = "\n".join(
+        f"[{point.ts or '[??:??]'}] {point.text}" for point in points
+    )
     return (
-        "只能使用下面要点里的事实，不得编造；输出 JSON。\n"
-        f"标题：{title}\n一句话：{result.one_liner}\n要点：\n{points}\n"
-        f"风格：{style}"
+        "你在整理一条视频的完整中文笔记。下面是各段概括和带时间戳的候选要点。\n"
+        "要求：\n"
+        "- one_liner：一句话说清视频主题（≤60 字）。\n"
+        "- sections：2–4 个主题；每个有 title 和 body，body 用 2–5 句解释原理/步骤/取舍，"
+        "不能只罗列术语或重复要点。\n"
+        "- points：4–6 条最重要的要点，每条是完整的一句话；t 必须从候选要点里选，不得编造。\n"
+        "- limitations：1–2 条原文明确提到的限制或没覆盖的问题。\n"
+        f"标题：{title}\n"
+        f"分块概括：\n{summary_text}\n"
+        f"候选要点：\n{point_text}\n"
+        '只输出 JSON：{"one_liner":"...","sections":[{"title":"...","body":"..."}],'
+        '"points":[{"text":"...","t":"mm:ss"}],"limitations":["..."]}'
     )
 
 
+def build_prompt(result: T0Result, title: str, style: str) -> str:  # 兼容旧接口
+    points = "\n".join(f"[{index}] {point.text}" for index, point in enumerate(result.points))
+    return f"标题：{title}\n一句话：{result.one_liner}\n要点：\n{points}\n风格：{style}"
+
+
+# -- Ollama ----------------------------------------------------------------
 def _call(prompt: str, model: str, timeout: float) -> dict:
     payload = {
         "model": model,
         "prompt": prompt,
         "stream": False,
         "format": "json",
-        "options": {"temperature": 0.2, "num_ctx": 8192},
+        "options": {"temperature": 0.2, "num_ctx": NUM_CTX},
     }
     try:
         response = httpx.post(f"{ollama_url()}/api/generate", json=payload, timeout=timeout)
@@ -137,7 +171,7 @@ def _call(prompt: str, model: str, timeout: float) -> dict:
         raise T1Unavailable(str(exc)) from exc
 
 
-def _parse_map(data: dict) -> dict:
+def _json_payload(data: dict) -> dict:
     raw = data.get("response", "")
     if not isinstance(raw, str) or not raw.strip():
         raise T1Unavailable("模型返回为空")
@@ -150,9 +184,13 @@ def _parse_map(data: dict) -> dict:
         raise T1Unavailable(f"模型输出不是合法 JSON：{exc}") from exc
     if not isinstance(parsed, dict):
         raise T1Unavailable("模型输出不是 JSON 对象")
+    return parsed
 
+
+def _parse_map(data: dict) -> dict:
+    parsed = _json_payload(data)
     points: list[dict] = []
-    for raw_point in parsed.get("points", [])[:MAX_POINTS_PER_CHUNK]:
+    for raw_point in parsed.get("points", [])[:MAP_POINTS]:
         if isinstance(raw_point, str):
             raw_point = {"text": raw_point}
         if not isinstance(raw_point, dict):
@@ -161,8 +199,63 @@ def _parse_map(data: dict) -> dict:
         if not point_text or len(point_text) > 120:
             continue
         points.append({"text": point_text, "ts_ms": _parse_ts(raw_point.get("t"))})
-    summary = str(parsed.get("summary") or "").strip()
-    return {"summary": summary, "points": points}
+    return {"summary": str(parsed.get("summary") or "").strip(), "points": points}
+
+
+def _parse_reduce(data: dict, merged: list[Point], base: T0Result) -> T0Result | None:
+    parsed = _json_payload(data)
+    one_liner = str(parsed.get("one_liner") or "").strip()
+    raw_sections = parsed.get("sections")
+    sections: list[Section] = []
+    if isinstance(raw_sections, list):
+        for item in raw_sections[:4]:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "").strip()
+            body = str(item.get("body") or "").strip()
+            if title and body:
+                sections.append(Section(label=title, text=truncate(body, 260)))
+    raw_points = parsed.get("points")
+    points: list[Point] = []
+    if isinstance(raw_points, list):
+        for item in raw_points[:8]:
+            if isinstance(item, str):
+                item = {"text": item}
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("text") or "").strip()
+            if not text or len(text) > 120:
+                continue
+            ts_ms = _parse_ts(item.get("t"))
+            if ts_ms is None:
+                ts_ms = _match_ts(text, merged)
+            points.append(
+                Point(
+                    text=text,
+                    ts=f"[{_clock(ts_ms)}]" if ts_ms is not None else "",
+                    ts_ms=ts_ms,
+                )
+            )
+    if not one_liner or not sections or not points:
+        return None
+    limitations = [
+        str(item).strip() for item in parsed.get("limitations", []) if str(item).strip()
+    ][:3]
+    return replace(
+        base,
+        one_liner=one_liner,
+        points=points[:8],
+        sections=sections,
+        limitations=limitations or base.limitations,
+        strength=3.2,
+    )
+
+
+def _match_ts(text: str, candidates: list[Point]) -> int | None:
+    for point in candidates:
+        if point.ts_ms is not None and (_similar(text, point.text) or point.text in text):
+            return point.ts_ms
+    return None
 
 
 def _parse_ts(value: object) -> int | None:
@@ -193,12 +286,12 @@ def _timestamped_lines(text: str, segments: list[Segment] | None) -> list[tuple[
     return lines
 
 
-def _chunk_lines(lines: list[tuple[int | None, str]], max_calls: int) -> list[dict]:
+def _chunk_lines(lines: list[tuple[int | None, str]], map_budget: int) -> list[dict]:
     total = sum(len(line) + 1 for _, line in lines)
     if total == 0:
         raise T1Unavailable("没有可提炼的文本")
-    calls = max(1, min(max_calls, 4))
-    size = min(CHUNK_CHARS, max(1200, -(-total // calls)))
+    calls = max(1, min(map_budget, 3))
+    size = min(CHUNK_CHARS, max(1500, -(-total // calls)))
     chunks: list[dict] = []
     current: list[str] = []
     current_len = 0
@@ -217,16 +310,18 @@ def _chunk_lines(lines: list[tuple[int | None, str]], max_calls: int) -> list[di
     return chunks[:calls]
 
 
-def _merge_points(points: list[tuple[str, int | None]], limit: int) -> list[Point]:
+def _merge_points(points: list[dict], limit: int) -> list[Point]:
     merged: list[Point] = []
     seen: set[str] = set()
-    for text, ts_ms in points:
+    for item in points:
+        text = item["text"]
         key = _PUNCT.sub("", text)
         if not key or key in seen:
             continue
         if any(_similar(text, point.text) for point in merged):
             continue
         seen.add(key)
+        ts_ms = item.get("ts_ms")
         merged.append(
             Point(
                 text=truncate(text, 90),

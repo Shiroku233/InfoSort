@@ -26,6 +26,10 @@ def load(path: str | Path) -> ImportResult:
         return _load_csv(p)
     result = ImportResult(source_tool=SOURCE_TOOL)
     raw = json.loads(p.read_text(encoding="utf-8-sig", errors="replace"))
+    if isinstance(raw, dict) and isinstance(raw.get("videos"), list):
+        result.files = 1
+        result.items.extend(_from_v1(raw))
+        return result
     records = _find_records(raw)
     if records is None:
         result.warnings.append(f"{p.name}: 没找到条目数组，跳过")
@@ -35,6 +39,29 @@ def load(path: str | Path) -> ImportResult:
         if isinstance(record, dict):
             result.items.append(_from_record(record))
     return result
+
+
+def _from_v1(root: dict) -> list[ImportedItem]:
+    """BiliShelf 新版导出：videos + folders + folderItems（收藏夹关系不在视频上）。"""
+    folders = {
+        folder.get("id"): folder.get("name")
+        for folder in root.get("folders", [])
+        if isinstance(folder, dict)
+    }
+    video_folder: dict[object, object] = {}
+    for link in root.get("folderItems", []):
+        if isinstance(link, dict) and link.get("videoId") is not None:
+            video_folder.setdefault(link.get("videoId"), link.get("folderId"))
+    items: list[ImportedItem] = []
+    for video in root.get("videos", []):
+        if not isinstance(video, dict):
+            continue
+        folder_name = folders.get(video_folder.get(video.get("id")))
+        record = dict(video)
+        if folder_name:
+            record["collection"] = folder_name
+        items.append(_from_record(record))
+    return items
 
 
 def _find_records(obj: Any, depth: int = 0) -> list[dict] | None:
@@ -70,7 +97,7 @@ def _load_csv(path: Path) -> ImportResult:
 
 def _from_record(record: dict) -> ImportedItem:
     title = pick(record, "title", "name", "video_title", "subject", default="")
-    url = pick(record, "url", "link", "link_url", "video_url", "short_link", "share_url", "href", default="")
+    url = pick(record, "url", "link", "link_url", "video_url", "short_link", "share_url", "href", "bvidUrl", "bvidurl", default="")
     bvid = pick(record, "bvid", "platform_item_id", "video_id", "bvid_str", default="")
     avid = pick(record, "avid", "aid", "id", default="")
     native = str(bvid or avid or "")
@@ -88,8 +115,8 @@ def _from_record(record: dict) -> ImportedItem:
         platform_item_id=native,
         author=str(pick(record, "author", "up_name", "up主", "owner", "uploader", "uname", "nickname", default="")).strip(),
         duration_sec=duration,
-        published_at=pick(record, "pubdate", "publish_time", "published_at", "pub_time", "ctime", "date"),
-        collection=pick(record, "collection", "folder", "favorite_name", "fav_name", "collection_name", "收藏夹"),
+        published_at=pick(record, "pubdate", "publish_time", "published_at", "pub_time", "ctime", "date", "publishAt", "publishat"),
+        collection=pick(record, "collection", "folder", "favorite_name", "fav_name", "collection_name", "收藏夹", "folders"),
         kind="video",
         source_tool=SOURCE_TOOL,
     )

@@ -100,6 +100,39 @@ def test_ytdlp_multipart_gets_unique_id(work_dir: Path) -> None:
     assert "p=2" in item.url
 
 
+def test_bilishelf_v1_folders(work_dir: Path) -> None:
+    path = work_dir / "bilishelf-v1.json"
+    path.write_text(
+        json.dumps(
+            {
+                "videos": [
+                    {
+                        "id": 40,
+                        "bvid": "BV1aa411c7mZ",
+                        "title": "收藏夹里的视频",
+                        "uploader": "UP",
+                        "bvidUrl": "https://www.bilibili.com/video/BV1aa411c7mZ/",
+                        "publishAt": 1795561200000,
+                        "description": "原视频链接：https://example.com/x",
+                    }
+                ],
+                "folders": [{"id": 44, "name": "测试"}],
+                "folderItems": [{"folderId": 44, "videoId": 40}],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    result = importers.load(path)
+    assert len(result.items) == 1
+    item = result.items[0]
+    assert item.title == "收藏夹里的视频"
+    assert item.collection == "测试"
+    assert item.url == "https://www.bilibili.com/video/BV1aa411c7mZ"
+    assert item.published_at == 1795561200000
+    assert item.content_type == "description"
+
+
 def test_generic_json_contract(work_dir: Path) -> None:
     path = work_dir / "generic.json"
     path.write_text(
