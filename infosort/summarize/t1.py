@@ -21,7 +21,7 @@ from .t0 import Point, Section, T0Result, Topic, summarize
 
 MAX_POINTS = {"brief": 5, "standard": 6, "digest": 8}
 CHUNK_CHARS = 8000
-MAP_POINTS = 8
+MAP_POINTS = 10
 NUM_CTX = 16384
 
 _TS = re.compile(r"\[?(\d{1,2}):(\d{2})(?::(\d{2}))?\]?")
@@ -66,7 +66,7 @@ def analyze(
     lines = _timestamped_lines(text, segments)
 
     # 短文优先单次「整篇提纲」：模型能看到完整上下文，覆盖度比 map-reduce 好
-    if len(text) <= 9000 and len(text) >= 4000:
+    if len(text) > 12000:
         try:
             outline = _call(build_outline_prompt(title, lines), model, timeout)
             final = _parse_reduce(outline, [], base)
@@ -93,7 +93,7 @@ def analyze(
                     ts=_label(chunk["start_ms"]),
                 )
             )
-    merged = _merge_points(points, 10)
+    merged = _merge_points(points, 40)
     calls = len(chunks)
     if not merged:
         raise T1Unavailable("模型没有产出可用要点")
@@ -135,10 +135,11 @@ def build_map_prompt(title: str, lines: list[str], index: int, total: int) -> st
         f"（第 {index}/{total} 段）。\n"
         "要求：\n"
         "1. 只挑信息句：定义、事实、机制、步骤、对比、结论；忽略寒暄、口头禅、重复。\n"
-        "2. 每条尽量保留原文措辞，只删语气词和重复；不要改写成“介绍了…”这类元叙述。\n"
-        "3. 每条一句、≤110 字；保留数字和英文术语（Shell/bash/printf 等）。\n"
-        "4. 时间戳只能从下面原文里选，不得编造。\n"
-        "5. summary 用 2–3 句书面语概括这一段。\n"
+        "2. 本段尽量多列：8–12 条，覆盖这一段里的所有具体信息（命令、数字、例子、注意事项）。\n"
+        "3. 每条尽量保留原文措辞，只删语气词和重复；不要改写成“介绍了…”这类元叙述。\n"
+        "4. 每条一句、≤110 字；保留数字和英文术语（Shell/bash/printf 等）。\n"
+        "5. 时间戳只能从下面原文里选，不得编造。\n"
+        "6. summary 用 2–3 句书面语概括这一段。\n"
         "6. 字幕可能有语音识别错误：按上下文纠正明显术语（如 美元Shell→$SHELL、附进程→父进程），"
         "但不要改变事实或编造内容。\n"
         f"标题：{title}\n"
@@ -163,12 +164,13 @@ def build_outline_prompt(title: str, lines: list[tuple[int | None, str]]) -> str
         '"terms":[{"term":"术语","meaning":"原文给出的大白话解释"}],'
         '"caveats":["前提/反例/风险"]}\n'
         "要求：\n"
-        "- topics 4–8 个，按视频顺序排列，覆盖开头引入（历史/比喻/问题动机）、中间机制、结尾结论；"
-        "标题用原文概念；\n"
-        "- 每个 topic 3–8 条 points；尽量保留原文措辞，只删口头禅、语气词和重复，"
-        "不要改写成“介绍了…”这类元叙述，不要遗漏前半段；\n"
-        "- 每条是一句完整的话（≤110字）；t 必须从字幕里选（写成 mm:ss），没有把握就不要输出该条；"
-        "同一信息只出现一次；\n"
+        "- topics 5–10 个，按视频顺序排列，覆盖开头引入（历史/比喻/问题动机）、中间机制、结尾结论；"
+        "每个主题对应原文的一段连续内容，标题用原文概念；\n"
+        "- 每个 topic 6–12 条 points；**不要只挑“最重要的几条”**，原文里的定义、机制、命令、数字、"
+        "类比、例子、注意事项都要保留；不要合并不同信息；\n"
+        "- 每条 1–2 句（≤160字），尽量保留原文措辞，只删口头禅、语气词和重复；"
+        "不要改写成“介绍了…”这类元叙述；\n"
+        "- t 必须从字幕里选（写成 mm:ss），没有把握就不要输出该条；同一信息只出现一次；\n"
         "- terms 只收原文解释过的词；caveats 写原文明确提到的限制。\n"
         f"标题：{title}\n"
         f"字幕：\n{body}"
@@ -191,8 +193,10 @@ def build_reduce_prompt(title: str, summaries: list[str], points: list[Point]) -
         '"terms":[{"term":"术语","meaning":"原文给出的大白话解释"}],'
         '"caveats":["前提/反例/风险"]}\n'
         "要求：\n"
-        "- topics 3–8 个，按视频顺序排列；标题用原文里出现的概念（如“终端的历史”“Shell”）；\n"
-        "- 每个 topic 3–8 条 points；每条尽量保留原文措辞，只删口头禅、重复和语气词，"
+        "- topics 5–10 个，按视频顺序排列；标题用原文概念（如“终端的历史”“Shell”）；\n"
+        "- 每个 topic 4–10 条 points；**不要丢弃候选细节**：定义、机制、命令、数字、类比、例子、"
+        "注意事项都要归入某个主题；\n"
+        "- 每条 1–2 句（≤160字），尽量保留原文措辞，只删口头禅、语气词和重复；"
         "不要改写成“介绍了…”这类元叙述，也不要编造原文没有的内容；\n"
         "- points 的 t 只能从候选时间戳里选；同一个信息只出现一次；\n"
         "- intro 只写能帮助理解的一句过渡，没有就留空；\n"
@@ -271,7 +275,7 @@ def _parse_reduce(data: dict, merged: list[Point], base: T0Result) -> T0Result |
             title = str(item.get("title") or "").strip()
             intro = str(item.get("intro") or "").strip()
             points: list[Point] = []
-            for raw_point in item.get("points", [])[:8]:
+            for raw_point in item.get("points", [])[:10]:
                 if isinstance(raw_point, str):
                     raw_point = {"text": raw_point}
                 if not isinstance(raw_point, dict):
@@ -279,7 +283,7 @@ def _parse_reduce(data: dict, merged: list[Point], base: T0Result) -> T0Result |
                 text = str(raw_point.get("text") or "").strip()
                 if not text:
                     continue
-                text = truncate(text, 180)
+                text = truncate(text, 200)
                 if any(_similar(text, kept, threshold=0.92) for kept in seen):
                     continue
                 ts_ms = _parse_ts(raw_point.get("t"))
@@ -351,7 +355,7 @@ def _overlap(a: str, b: str) -> float:
 
 
 def _add_missing(result: T0Result, merged: list[Point]) -> T0Result:
-    """模型归纳时容易漏掉前半段：把没被任何主题覆盖的候选句补到「补充信息」。"""
+    """模型归纳时容易漏掉细节：把没被覆盖的候选句按时间并入最接近的主题。"""
     if not result.topics:
         return result
     covered = [point.text for topic in result.topics for point in topic.points]
@@ -364,11 +368,31 @@ def _add_missing(result: T0Result, merged: list[Point]) -> T0Result:
         missing.append(point)
     if not missing:
         return result
-    missing.sort(key=lambda point: (point.ts_ms is None, point.ts_ms or 0))
-    topics = list(result.topics) + [
-        Topic(title="补充信息", intro="前面主题没有覆盖到的原文要点。", points=missing[:12])
-    ]
-    return replace(result, topics=topics, points=list(result.points) + missing[:12])
+
+    topics = list(result.topics)
+    for point in missing:
+        if point.ts_ms is None:
+            topics.append(Topic(title="补充信息", points=[point], intro=""))
+            continue
+        best_index = 0
+        best_distance = float("inf")
+        for index, topic in enumerate(topics):
+            stamps = [p.ts_ms for p in topic.points if p.ts_ms is not None]
+            if not stamps:
+                continue
+            low, high = min(stamps), max(stamps)
+            distance = 0 if low <= point.ts_ms <= high else min(
+                abs(point.ts_ms - low), abs(point.ts_ms - high)
+            )
+            if distance < best_distance:
+                best_distance, best_index = distance, index
+        topics[best_index].points.append(point)
+
+    for topic in topics:
+        topic.points.sort(key=lambda item: (item.ts_ms is None, item.ts_ms or 0))
+    topics = [topic for topic in topics if topic.points]
+    all_points = [point for topic in topics for point in topic.points]
+    return replace(result, topics=topics, points=all_points)
 
 
 def _ensure_depth(result: T0Result, map_sections: list[Section], merged: list[Point]) -> T0Result:
