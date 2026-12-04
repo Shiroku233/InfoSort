@@ -149,7 +149,7 @@ def build_reduce_prompt(title: str, summaries: list[str], points: list[Point]) -
         '"terms":[{"term":"英文术语","meaning":"中文解释"}]}\n'
         "要求：\n"
         "- steps 3–6 个，按时间先后排列，body 之间要有因果递进，不能只是罗列术语；\n"
-        "- facts 3–6 条，写清“是什么/多少/和什么对比”，不要和 steps 重复；\n"
+        "- facts 3–6 条，写清“是什么/多少/和什么对比”，不要和 steps 重复，也不要重复同一条；\n"
         "- actions 0–5 条，写“能直接照做的动作”，不要复述概念；\n"
         "- terms 0–8 条，把英文术语翻译成中文；\n"
         "- t 只能从候选要点里选，不得编造。\n"
@@ -258,14 +258,21 @@ def _parse_reduce(data: dict, merged: list[Point], base: T0Result) -> T0Result |
     if not thesis or not steps:
         return None
     steps.sort(key=lambda step: (step.ts_ms is None, step.ts_ms or 0))
+    unique_steps: list[Section] = []
     for step in steps:
-        if step.ts_ms is None:
-            step.ts_ms = _match_ts(step.text, merged) or _match_ts(step.label, merged)
-            if step.ts_ms is not None:
-                step.ts = f"[{_clock(step.ts_ms)}]"
+        if _too_similar(step.text, [kept.text for kept in unique_steps]):
+            continue
+        unique_steps.append(step)
+    steps = unique_steps
     step_texts = [step.text for step in steps]
     cleaned_facts = [fact for fact in facts if not _too_similar(fact.text, step_texts)]
     facts = cleaned_facts if len(cleaned_facts) >= 2 else facts
+    unique_facts: list[Point] = []
+    for fact in facts:
+        if _too_similar(fact.text, [kept.text for kept in unique_facts]):
+            continue
+        unique_facts.append(fact)
+    facts = unique_facts
     facts.sort(key=lambda fact: (fact.ts_ms is None, fact.ts_ms or 0))
     raw_actions = [str(item).strip() for item in parsed.get("actions", []) if str(item).strip()]
     actions = [
