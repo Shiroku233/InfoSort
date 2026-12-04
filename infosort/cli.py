@@ -1,9 +1,10 @@
-"""命令行：导入 → 库/搜索 → 限制估算 → T0 摘要 → 写 md（MVP 的可用壳）。
+"""命令行：导入 → 库/搜索 → 估算/拦截 → 生成 md；另含本地 Web 服务入口。
 
 用法：
-    uv run python -m infosort import fixtures/samples/bilishelf.json
+    uv run python -m infosort import .demo/samples
     uv run python -m infosort list
     uv run python -m infosort summarize --ids <id> --style standard
+    uv run python -m infosort serve
 """
 
 from __future__ import annotations
@@ -11,22 +12,15 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import time
 from pathlib import Path
 
 from . import __version__, importers
 from .config import Policy, data_root, db_path, output_dir
 from .db import Db
-from .digest import DigestEntry, auto_theme, build_digest
-from .ids import new_ulid, short_id
 from .ingest import ingest
-from .policy import check, estimate
-from .render import render_item
-from .subtitles import Segment
-from .summarize import summarize
+from .policy import PolicyError
+from .service import execute_run, plan
 from .text import human_duration, truncate
-from .timeutil import date_stamp, to_iso_z, utc_now
-from .writer import write_markdown
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -42,6 +36,7 @@ def main(argv: list[str] | None = None) -> int:
         "show": _cmd_show,
         "summarize": _cmd_summarize,
         "stats": _cmd_stats,
+        "serve": _cmd_serve,
     }[args.command]
     try:
         return handler(args)
@@ -89,6 +84,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_sum.add_argument("--limit", type=int, default=100, help="选择上限（仍受 20 条策略限制）")
 
     sub.add_parser("stats", help="库统计")
+
+    p_serve = sub.add_parser("serve", help="启动本地 Web/API（127.0.0.1）")
+    p_serve.add_argument("--host", default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=8765)
     return parser
 
 
@@ -97,13 +96,12 @@ def _cmd_import(args: argparse.Namespace) -> int:
     result = importers.load(Path(args.path))
     with _open_db(args) as db:
         stats = ingest(db, result, args.path)
+        rows = db.list_items(limit=args.preview)
     print(f"导入完成：{stats.total} 条，新增 {stats.created}，重复跳过 {stats.skipped}")
     print(f"待补文本(needs_text) {stats.needs_text} · 待核对(needs_review) {stats.needs_review}")
     for warning in stats.warnings:
         print(f"  ! {warning}")
     if stats.created:
-        with _open_db(args) as db:
-            rows = db.list_items(limit=args.preview)
         _print_items(rows)
     return 0
 
@@ -169,33 +167,15 @@ def _cmd_summarize(args: argparse.Namespace) -> int:
         if not items:
             print("没有匹配的条目；先用 import/list 看看。")
             return 1
-        texts = _load_texts(db, items)
-        records = [
-            {
-                "id": item["id"],
-                "title": item["title"],
-                "duration_sec": item["duration_sec"],
-                "chars": len(texts[item["id"]]),
-            }
-            for item in items
-        ]
-        est = estimate(records, policy, args.style, args.t1)
+        est, decision = plan(
+            db, items, policy, style=args.style, t1_enabled=args.t1, confirm=args.yes
+        )
         duration_text = human_duration(est.total_duration_sec) if est.total_duration_sec else "未知"
         print(
             f"选中 {est.count} 条 · 总时长 {duration_text}"
             f" · 分块 {est.chunks} · 预计 {est.est_seconds}s · 输出 {est.output_files} 个文件"
         )
-        for warning in est.warnings:
-            print(f"  ! {warning}")
-        decision = check(
-            records,
-            policy,
-            style=args.style,
-            t1_enabled=args.t1,
-            runs_today=db.runs_today(),
-            confirm=args.yes,
-        )
-        for warning in decision.warnings:
+        for warning in [*est.warnings, *decision.warnings]:
             print(f"  ! {warning}")
         for error in decision.errors:
             print(f"  x {error}")
@@ -204,95 +184,42 @@ def _cmd_summarize(args: argparse.Namespace) -> int:
         if not decision.ok:
             return 2
 
-        out_root = Path(args.out) if args.out else output_dir(
-            Path(args.data_root) if args.data_root else data_root()
-        )
-        selection = {
-            "mode": "items" if args.ids else "collection" if args.collection else "filter",
-            "item_ids": [item["id"] for item in items],
-            "description": args.collection or args.query or f"{len(items)} 条手动勾选",
-        }
-        started = time.perf_counter()
-        run_id = db.start_run(selection, policy.as_dict())
-        written: list[Path] = []
+        out_root = Path(args.out) if args.out else output_dir(_root(args))
         try:
-            if args.style == "digest":
-                written.append(_write_digest(db, items, texts, args, out_root, run_id))
-            else:
-                for item in items:
-                    written.append(
-                        _write_single(db, item, texts[item["id"]], args, out_root, run_id)
-                    )
-        except Exception as exc:
-            db.finish_run(run_id, "failed", str(exc))
-            raise
-        elapsed_ms = int((time.perf_counter() - started) * 1000)
-        db.add_consumption(
-            run_id=run_id,
-            items=len(items),
-            total_duration_sec=est.total_duration_sec,
-            chunks=est.chunks,
-            llm_calls=est.llm_calls,
-            elapsed_ms=elapsed_ms,
-        )
-        db.finish_run(run_id, "ok")
+            outcome = execute_run(
+                db,
+                items,
+                style=args.style,
+                out_root=out_root,
+                theme=args.theme,
+                t1=args.t1,
+                policy=policy,
+                confirmed=True,
+                selection={
+                    "mode": "items" if args.ids else "collection" if args.collection else "filter",
+                    "item_ids": [item["id"] for item in items],
+                    "description": args.collection or args.query or f"{len(items)} 条手动勾选",
+                },
+            )
+        except PolicyError as exc:
+            print(f"  x {exc}")
+            return 2
 
-    print(f"完成：{len(written)} 个文件，用时 {elapsed_ms / 1000:.1f}s")
-    for path in written:
+    print(f"完成：{len(outcome.paths)} 个文件，用时 {outcome.elapsed_ms / 1000:.1f}s")
+    for path in outcome.paths:
         print(f"  + {path}")
     return 0
 
 
-def _write_single(
-    db: Db,
-    item: DbRow,
-    text: str,
-    args: argparse.Namespace,
-    out_root: Path,
-    run_id: str,
-) -> Path:
-    segments = _segments(db, item["id"])
-    summary = summarize(item["title"], text, segments, args.style)
-    md = render_item(item, summary, style=args.style, tags=summary.keywords[:3] or None)
-    path = write_markdown(out_root, item, md)
-    db.add_summary(item_id=item["id"], run_id=run_id, style=args.style, content_md=md)
-    db.set_item_status(item["id"], "summarized")
-    return path
+def _cmd_serve(args: argparse.Namespace) -> int:
+    import uvicorn
 
+    from .api import create_app
 
-def _write_digest(
-    db: Db,
-    items: list,
-    texts: dict[str, str],
-    args: argparse.Namespace,
-    out_root: Path,
-    run_id: str,
-) -> Path:
-    entries = [
-        DigestEntry(item, summarize(item["title"], texts[item["id"]], _segments(db, item["id"])))
-        for item in items
-    ]
-    theme = args.theme or auto_theme(
-        collection=args.collection, query=args.query, platform=_common_platform(items)
-    )
-    digest_id = new_ulid()
-    created = to_iso_z(utc_now())
-    md = build_digest(entries, theme=theme, digest_id=digest_id, created_at=created)
-    fake_row = {
-        "id": digest_id,
-        "title": theme,
-        "platform": _common_platform(items) or "mixed",
-        "published_at": None,
-        "imported_at": created,
-    }
-    path = write_markdown(out_root, fake_row, md, day=date_stamp(created))
-    db.add_summary(item_id=None, run_id=run_id, style="digest", content_md=md)
-    return path
-
-
-def _common_platform(items: list) -> str:
-    platforms = {item["platform"] for item in items}
-    return platforms.pop() if len(platforms) == 1 else ""
+    app = create_app(_root(args))
+    print(f"InfoSort 本地服务：http://{args.host}:{args.port}  （数据目录 {_root(args)}）")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    return 0
 
 
 # -- 选择 / 读取 -----------------------------------------------------------
@@ -324,25 +251,14 @@ def _resolve(db: Db, token: str) -> object | None:
     return rows[0] if len(rows) == 1 else None
 
 
-def _load_texts(db: Db, items: list) -> dict[str, str]:
-    texts: dict[str, str] = {}
-    for item in items:
-        row = db.get_text(item["id"])
-        texts[item["id"]] = row["text"] if row else ""
-    return texts
-
-
-def _segments(db: Db, item_id: str) -> list[Segment]:
-    return [
-        Segment(start_ms=row["start_ms"] or 0, end_ms=row["end_ms"] or 0, text=row["text"])
-        for row in db.get_segments(item_id)
-    ]
+def _root(args: argparse.Namespace) -> Path:
+    return Path(args.data_root) if args.data_root else data_root()
 
 
 def _open_db(args: argparse.Namespace) -> Db:
     if args.db:
         return Db(args.db)
-    return Db(db_path(Path(args.data_root) if args.data_root else data_root()))
+    return Db(db_path(_root(args)))
 
 
 # -- 输出 ------------------------------------------------------------------
@@ -350,16 +266,12 @@ def _print_items(rows: list) -> None:
     if not rows:
         print("（空）")
         return
-    print(f"{'id':26}  {'平台':10} {'时长':>8}  {'状态':12} 标题")
+    print(f"{'id':8}  {'平台':10} {'时长':>8}  {'状态':12} 标题")
     for row in rows:
         print(
-            f"{short_id(row['id']):8}  {row['platform']:10} {human_duration(row['duration_sec']):>8}"
+            f"{row['id'][-8:].lower():8}  {row['platform']:10} {human_duration(row['duration_sec']):>8}"
             f"  {row['status']:12} {truncate(row['title'] or '', 40)}"
         )
-
-
-class DbRow:
-    """仅用于类型标注的占位；实际是 sqlite3.Row。"""
 
 
 if __name__ == "__main__":

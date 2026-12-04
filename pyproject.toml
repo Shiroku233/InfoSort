@@ -34,6 +34,10 @@ addopts = "-q -p no:cacheprovider"
 line-length = 100
 target-version = "py312"
 
+[tool.ruff.lint]
+# FastAPI 的 Depends() 必须写在参数默认值里，这条规则对本地单用户 API 不适用
+ignore = ["B008"]
+
 [tool.mypy]
 python_version = "3.12"
 ignore_missing_imports = true

@@ -1,0 +1,304 @@
+"""本地 Web API（只绑 127.0.0.1，单用户，无登录）：导入/库/估算/运行/设置。"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from . import __version__, importers
+from .config import Policy, data_root, db_path, output_dir
+from .db import Db
+from .ingest import ingest
+from .policy import PolicyError
+from .service import execute_run, plan
+from .text import human_duration
+
+StyleName = Literal["brief", "standard", "digest"]
+
+
+class ImportPreviewRequest(BaseModel):
+    path: str
+
+
+class EstimateRequest(BaseModel):
+    item_ids: list[str] = Field(min_length=1)
+    style: StyleName = "standard"
+    t1: bool = False
+
+
+class RunRequest(EstimateRequest):
+    theme: str | None = None
+    confirm: bool = False
+
+
+class SettingsRequest(BaseModel):
+    output_dir: str | None = None
+    t1_enabled: bool | None = None
+
+
+def create_app(data_dir: str | Path | None = None) -> FastAPI:
+    root = Path(data_dir) if data_dir else data_root()
+    app = FastAPI(
+        title="InfoSort",
+        version=__version__,
+        description="把已收藏的视频/文章变成可编辑的 Markdown 摘要（本地、单用户）",
+    )
+    app.state.root = root
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    def get_db() -> Iterator[Db]:
+        db = Db(db_path(root))
+        try:
+            yield db
+        finally:
+            db.close()
+
+    @app.get("/")
+    def index() -> dict:
+        return {
+            "app": "InfoSort",
+            "version": __version__,
+            "data_root": str(root),
+            "docs": "/docs",
+            "api": [
+                "/api/health",
+                "/api/items",
+                "/api/import",
+                "/api/import/preview",
+                "/api/estimate",
+                "/api/runs",
+                "/api/settings",
+            ],
+        }
+
+    @app.get("/api/health")
+    def health(db: Db = Depends(get_db)) -> dict:
+        total = db.conn.execute("SELECT COUNT(*) AS n FROM items").fetchone()["n"]
+        return {"ok": True, "version": __version__, "items": total, "data_root": str(root)}
+
+    @app.get("/api/items")
+    def list_items(
+        query: str | None = None,
+        platform: str | None = None,
+        status: str | None = None,
+        collection: str | None = None,
+        limit: int = Query(default=50, ge=1, le=500),
+        offset: int = Query(default=0, ge=0),
+        db: Db = Depends(get_db),
+    ) -> dict:
+        rows = db.list_items(
+            query=query,
+            platform=platform,
+            status=status,
+            collection_name=collection,
+            limit=limit,
+            offset=offset,
+        )
+        items = []
+        for row in rows:
+            text = db.get_text(row["id"])
+            data = dict(row)
+            data["chars"] = text["char_count"] if text else 0
+            data["duration_text"] = human_duration(row["duration_sec"])
+            items.append(data)
+        return {"items": items, "count": len(items)}
+
+    @app.get("/api/items/{item_id}")
+    def get_item(item_id: str, db: Db = Depends(get_db)) -> dict:
+        row = db.get_item(item_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="条目不存在")
+        text = db.get_text(item_id)
+        data = dict(row)
+        data["text"] = {
+            "kind": text["kind"] if text else None,
+            "char_count": text["char_count"] if text else 0,
+            "preview": (text["text"][:500] if text else ""),
+        }
+        data["segments"] = len(db.get_segments(item_id))
+        return data
+
+    @app.get("/api/collections")
+    def collections(db: Db = Depends(get_db)) -> dict:
+        rows = db.conn.execute(
+            "SELECT id, platform, name, item_count FROM collections ORDER BY name"
+        ).fetchall()
+        return {"items": [dict(row) for row in rows]}
+
+    @app.post("/api/import/preview")
+    def import_preview(request: ImportPreviewRequest) -> dict:
+        path = Path(request.path)
+        if not path.exists():
+            raise HTTPException(status_code=400, detail=f"路径不存在：{request.path}")
+        try:
+            result = importers.load(path)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"解析失败：{exc}") from exc
+        items = [
+            {
+                "platform": item.platform,
+                "title": item.title,
+                "url": item.url,
+                "author": item.author,
+                "duration_sec": item.duration_sec,
+                "collection": item.collection,
+                "content_type": item.content_type,
+                "chars": len(item.content),
+                "segments": len(item.segments),
+            }
+            for item in result.items[:100]
+        ]
+        return {
+            "path": str(path),
+            "source_tool": result.source_tool,
+            "files": result.files,
+            "total": len(result.items),
+            "items": items,
+            "warnings": result.warnings,
+        }
+
+    @app.post("/api/import")
+    def run_import(request: ImportPreviewRequest, db: Db = Depends(get_db)) -> dict:
+        path = Path(request.path)
+        if not path.exists():
+            raise HTTPException(status_code=400, detail=f"路径不存在：{request.path}")
+        try:
+            result = importers.load(path)
+            stats = ingest(db, result, path)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"导入失败：{exc}") from exc
+        return {"batch_id": stats.batch_id, **stats.as_row(), "warnings": stats.warnings}
+
+    @app.post("/api/estimate")
+    def run_estimate(request: EstimateRequest, db: Db = Depends(get_db)) -> dict:
+        items = _items_by_ids(db, request.item_ids)
+        est, decision = plan(
+            db, items, Policy(), style=request.style, t1_enabled=request.t1
+        )
+        return {
+            "estimate": est.as_dict(),
+            "decision": {
+                "ok": decision.ok,
+                "needs_confirm": decision.needs_confirm,
+                "errors": decision.errors,
+                "warnings": decision.warnings,
+            },
+            "duration_text": human_duration(est.total_duration_sec),
+        }
+
+    @app.post("/api/runs")
+    def create_run(request: RunRequest, db: Db = Depends(get_db)) -> dict:
+        items = _items_by_ids(db, request.item_ids)
+        policy = Policy()
+        _, decision = plan(
+            db,
+            items,
+            policy,
+            style=request.style,
+            t1_enabled=request.t1,
+            confirm=request.confirm,
+        )
+        if not decision.ok:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "errors": decision.errors,
+                    "warnings": decision.warnings,
+                    "needs_confirm": decision.needs_confirm,
+                },
+            )
+        try:
+            outcome = execute_run(
+                db,
+                items,
+                style=request.style,
+                out_root=_output_root(db, root),
+                theme=request.theme,
+                t1=request.t1,
+                policy=policy,
+                confirmed=True,
+                selection={"mode": "items", "item_ids": request.item_ids,
+                           "description": f"Web 勾选 {len(items)} 条"},
+            )
+        except PolicyError as exc:
+            raise HTTPException(status_code=409, detail={"errors": [str(exc)]}) from exc
+        return {
+            "run_id": outcome.run_id,
+            "paths": [str(path) for path in outcome.paths],
+            "elapsed_ms": outcome.elapsed_ms,
+            "count": len(outcome.paths),
+        }
+
+    @app.get("/api/runs")
+    def list_runs(limit: int = Query(default=20, ge=1, le=100), db: Db = Depends(get_db)) -> dict:
+        rows = db.conn.execute(
+            "SELECT id, status, started_at, finished_at, selection_json, error FROM runs"
+            " ORDER BY started_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return {"items": [dict(row) for row in rows]}
+
+    @app.get("/api/settings")
+    def get_settings(db: Db = Depends(get_db)) -> dict:
+        return {
+            "output_dir": db.get_setting("output_dir", str(output_dir(root))),
+            "t1_enabled": db.get_setting("t1_enabled", "0") == "1",
+            "policy": Policy().as_dict(),
+        }
+
+    @app.put("/api/settings")
+    def update_settings(request: SettingsRequest, db: Db = Depends(get_db)) -> dict:
+        if request.output_dir is not None:
+            target = Path(request.output_dir)
+            if not target.is_absolute():
+                raise HTTPException(status_code=400, detail="输出目录必须是绝对路径")
+            db.set_setting("output_dir", str(target))
+        if request.t1_enabled is not None:
+            db.set_setting("t1_enabled", "1" if request.t1_enabled else "0")
+        return get_settings(db)
+
+    @app.get("/api/stats")
+    def stats(db: Db = Depends(get_db)) -> dict:
+        total = db.conn.execute("SELECT COUNT(*) AS n FROM items").fetchone()["n"]
+        by_status = db.conn.execute(
+            "SELECT status, COUNT(*) AS n FROM items GROUP BY status"
+        ).fetchall()
+        by_platform = db.conn.execute(
+            "SELECT platform, COUNT(*) AS n FROM items GROUP BY platform"
+        ).fetchall()
+        return {
+            "total": total,
+            "by_status": {row["status"]: row["n"] for row in by_status},
+            "by_platform": {row["platform"]: row["n"] for row in by_platform},
+        }
+
+    return app
+
+
+def _items_by_ids(db: Db, item_ids: list[str]) -> list:
+    items = []
+    missing = []
+    for item_id in item_ids:
+        row = db.get_item(item_id)
+        if row is None:
+            missing.append(item_id)
+        else:
+            items.append(row)
+    if missing:
+        raise HTTPException(status_code=404, detail=f"找不到条目：{', '.join(missing)}")
+    return items
+
+
+def _output_root(db: Db, root: Path) -> Path:
+    stored = db.get_setting("output_dir")
+    return Path(stored) if stored else output_dir(root)

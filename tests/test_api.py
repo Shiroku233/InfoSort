@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from infosort.api import create_app
+
+
+def _client(work_dir: Path) -> TestClient:
+    return TestClient(create_app(work_dir / "data"))
+
+
+def test_health(work_dir: Path) -> None:
+    response = _client(work_dir).get("/api/health")
+    assert response.status_code == 200
+    assert response.json()["ok"] is True
+
+
+def test_import_preview_and_commit(work_dir: Path, bili_json: Path) -> None:
+    client = _client(work_dir)
+    preview = client.post("/api/import/preview", json={"path": str(bili_json)})
+    assert preview.status_code == 200
+    body = preview.json()
+    assert body["total"] == 2
+    assert body["source_tool"] == "BiliShelf"
+    assert body["items"][0]["title"]
+
+    imported = client.post("/api/import", json={"path": str(bili_json)})
+    assert imported.status_code == 200
+    assert imported.json()["created"] == 2
+
+    listing = client.get("/api/items")
+    assert listing.status_code == 200
+    assert listing.json()["count"] == 2
+
+
+def test_estimate_and_run_writes_md(work_dir: Path, bili_json: Path) -> None:
+    client = _client(work_dir)
+    client.post("/api/import", json={"path": str(bili_json)})
+    item_id = client.get("/api/items").json()["items"][0]["id"]
+
+    estimate = client.post("/api/estimate", json={"item_ids": [item_id], "style": "standard"})
+    assert estimate.status_code == 200
+    assert estimate.json()["decision"]["ok"] is True
+    assert estimate.json()["estimate"]["count"] == 1
+
+    run = client.post("/api/runs", json={"item_ids": [item_id], "style": "standard"})
+    assert run.status_code == 200
+    paths = run.json()["paths"]
+    assert len(paths) == 1
+    assert Path(paths[0]).exists()
+    assert "## 核心要点" in Path(paths[0]).read_text(encoding="utf-8")
+
+
+def test_run_blocked_by_limit(work_dir: Path) -> None:
+    client = _client(work_dir)
+    payload = {
+        "platform": "bilibili",
+        "items": [
+            {
+                "platform_item_id": f"BV{i:010d}",
+                "url": f"https://www.bilibili.com/video/BV{i:010d}",
+                "title": f"条目 {i}",
+                "duration_sec": 60,
+            }
+            for i in range(25)
+        ],
+    }
+    path = work_dir / "many.json"
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    assert client.post("/api/import", json={"path": str(path)}).json()["created"] == 25
+    ids = [row["id"] for row in client.get("/api/items?limit=30").json()["items"]]
+    response = client.post("/api/runs", json={"item_ids": ids, "style": "standard"})
+    assert response.status_code == 409
+    assert any("最多 20 条" in error for error in response.json()["detail"]["errors"])
+
+
+def test_settings_roundtrip(work_dir: Path) -> None:
+    client = _client(work_dir)
+    current = client.get("/api/settings").json()
+    assert current["t1_enabled"] is False
+    target = (work_dir / "custom-out").resolve()
+    updated = client.put("/api/settings", json={"output_dir": str(target), "t1_enabled": True})
+    assert updated.json()["output_dir"] == str(target)
+    assert updated.json()["t1_enabled"] is True
+
+
+def test_missing_item_returns_404(work_dir: Path) -> None:
+    client = _client(work_dir)
+    assert client.get("/api/items/nope").status_code == 404
+    assert client.post("/api/runs", json={"item_ids": ["nope"]}).status_code == 404

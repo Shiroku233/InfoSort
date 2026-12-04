@@ -4,7 +4,7 @@
 >
 > InfoSort 不采集内容：它只导入你用现有开源工具导出的文件，做轻量提炼，写出 `.md`。
 
-**状态**：v0.4 已开工（2026-12-04）。文档与约定冻结；v0.1 代码骨架跑通（导入 / 库 / 限制 / T0 / CLI），Web UI 与打包未开始。
+**状态**：v0.5 已开工（2026-12-04）。文档与约定冻结；v0.1 代码骨架跑通（导入 / 库 / 限制 / T0 / CLI / 本地 API），Web UI 与打包未开始。
 **一句话**：**不做采集器，做采集器的下游；不追求全自动，追求“选中的内容真的被消化”。**
 
 ---
@@ -114,3 +114,18 @@ uv run python -m infosort summarize --ids <id> --style digest --theme 信息管�
 - 测试样本是合成的（`tests/conftest.py`）；**真实 BiliShelf/yt-dlp 导出样本仍需你提供**，用于校对实际字段。
 - 备份/迁移：复制 `infosort.db` + `output/`。
 - 当前限制：T1（Ollama）未接，`--t1` 只做计数与拦截；Web UI 未开始。
+
+---
+
+## 8. 本地 API（v0.1）
+
+```powershell
+uv run python -m infosort serve            # 默认 127.0.0.1:8765
+```
+
+- 交互文档：`http://127.0.0.1:8765/docs`；只绑 127.0.0.1，无登录、无 Cookie。
+- 端点：`GET /api/health`、`GET /api/items`、`GET /api/items/{id}`、`GET /api/collections`、
+  `POST /api/import/preview`、`POST /api/import`、`POST /api/estimate`、`POST /api/runs`、
+  `GET /api/runs`、`GET|PUT /api/settings`、`GET /api/stats`。
+- 超限（>20 条、单条 >90 分钟等）返回 `409` + 具体原因；`estimate` 与 `runs` 共用同一套 policy。
+- CORS 只放行 Vite 开发端口（5173），前端接入后不需要额外配置。
