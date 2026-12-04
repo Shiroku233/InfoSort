@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -65,6 +65,18 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         description="把已收藏的视频/文章变成可编辑的 Markdown 摘要（本地、单用户）",
     )
     app.state.root = root
+
+    @app.middleware("http")
+    async def log_unhandled_errors(request, call_next):  # type: ignore[no-untyped-def]
+        try:
+            return await call_next(request)
+        except Exception as exc:  # noqa: BLE001 - 把 500 变成可读 JSON，方便 UI 排查
+            log.get_logger().exception("请求失败：%s %s", request.method, request.url.path)
+            return JSONResponse(
+                status_code=500,
+                content={"detail": f"{type(exc).__name__}: {exc}"},
+            )
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
@@ -143,11 +155,13 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             offset=offset,
         )
         items = []
+        out_root = _output_root(db, root)
         for row in rows:
             text = db.get_text(row["id"])
             data = dict(row)
             data["chars"] = text["char_count"] if text else 0
             data["duration_text"] = human_duration(row["duration_sec"])
+            data["frames"] = _frames_count(out_root, row["id"])
             items.append(data)
         return {"items": items, "count": len(items)}
 
@@ -293,7 +307,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     def get_settings(db: Db = Depends(get_db)) -> dict:
         return {
             "output_dir": db.get_setting("output_dir", str(output_dir(root))),
-            "t1_enabled": db.get_setting("t1_enabled", "0") == "1",
+            "t1_enabled": db.get_setting("t1_enabled", "1") == "1",
             "ollama_url": ollama_url(),
             "t1_model": t1_model(),
             "policy": Policy().as_dict(),
@@ -326,19 +340,27 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         }
 
     @app.post("/api/tasks/asr")
-    def start_asr(request: AsrTaskRequest) -> dict:
+    def start_asr(request: AsrTaskRequest, db: Db = Depends(get_db)) -> dict:
+        row = db.get_item(request.item_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="条目不存在")
         return tasks.submit(
             "asr",
             request.item_id,
             lambda: media.transcribe_item(root, request.item_id, force=request.force),
+            title=row["title"] or "",
         )
 
     @app.post("/api/tasks/frames")
-    def start_frames(request: FramesTaskRequest) -> dict:
+    def start_frames(request: FramesTaskRequest, db: Db = Depends(get_db)) -> dict:
+        row = db.get_item(request.item_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="条目不存在")
         return tasks.submit(
             "frames",
             request.item_id,
             lambda: media.extract_frames(root, request.item_id, request.count),
+            title=row["title"] or "",
         )
 
     @app.get("/api/tasks/{task_id}")
@@ -372,3 +394,8 @@ def _items_by_ids(db: Db, item_ids: list[str]) -> list:
 def _output_root(db: Db, root: Path) -> Path:
     stored = db.get_setting("output_dir")
     return Path(stored) if stored else output_dir(root)
+
+
+def _frames_count(out_root: Path, item_id: str) -> int:
+    asset_dir = Path(out_root) / "assets" / item_id[-8:].lower()
+    return len(list(asset_dir.glob("shot-*.*"))) if asset_dir.is_dir() else 0

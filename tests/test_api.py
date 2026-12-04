@@ -91,7 +91,7 @@ def test_run_blocked_by_limit(work_dir: Path) -> None:
 def test_settings_roundtrip(work_dir: Path) -> None:
     client = _client(work_dir)
     current = client.get("/api/settings").json()
-    assert current["t1_enabled"] is False
+    assert current["t1_enabled"] is True  # 默认开：装了 Ollama 就该用 T1，不可用会降级
     target = (work_dir / "custom-out").resolve()
     updated = client.put("/api/settings", json={"output_dir": str(target), "t1_enabled": True})
     assert updated.json()["output_dir"] == str(target)

@@ -12,6 +12,7 @@ export interface Item {
   collection_id: string | null;
   published_at: string | null;
   chars: number;
+  frames: number;
 }
 
 export interface PreviewItem {
@@ -57,6 +58,9 @@ export interface RunResult {
   paths: string[];
   elapsed_ms: number;
   count: number;
+  t1_available?: boolean;
+  t1_used?: number;
+  t1_fallback?: number;
 }
 
 export interface Settings {
@@ -71,6 +75,7 @@ export interface TaskInfo {
   id: string;
   kind: "asr" | "frames";
   item_id: string;
+  title: string;
   status: "running" | "done" | "error";
   message: string;
   result: unknown;

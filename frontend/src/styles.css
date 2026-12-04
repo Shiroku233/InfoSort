@@ -414,3 +414,13 @@ th.check {
   font-size: 12px;
   color: var(--accent);
 }
+
+.task-done {
+  font-size: 12px;
+  color: #15803d;
+}
+
+.task-error {
+  font-size: 12px;
+  color: #b91c1c;
+}

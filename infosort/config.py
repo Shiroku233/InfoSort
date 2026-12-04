@@ -60,9 +60,10 @@ def reset_data_root_cache() -> None:
 
 
 def data_root() -> Path:
-    """数据目录：环境变量优先，否则 %LOCALAPPDATA%\\InfoSort；不可写时自动降级。
+    """数据目录：环境变量优先；冻结版优先复用 exe 旁边的仓库 data/。
 
-    降级顺序：LOCALAPPDATA → 用户主目录 → 程序目录/data（打包后即 _internal 同级）。
+    顺序：INFOSORT_DATA_ROOT → 仓库 data（存在 infosort.db 时）→ %LOCALAPPDATA%\\InfoSort
+    → exe 同级的 data/ → 用户主目录。绝不落到 _internal（打包临时资源目录）。
     """
     global _data_root
     if _data_root is not None:
@@ -72,16 +73,34 @@ def data_root() -> Path:
     if env:
         candidates.append(Path(env).expanduser())
     else:
+        repo_data = _repo_data_dir()
+        if repo_data is not None:
+            candidates.append(repo_data)
         local = os.environ.get("LOCALAPPDATA")
         if local:
             candidates.append(Path(local) / APP_NAME)
+        candidates.append(exe_dir() / "data")
         candidates.append(Path.home() / APP_NAME)
-        candidates.append(app_base_dir() / "data")
     for candidate in candidates:
         if _writable(candidate):
             _data_root = candidate
             return candidate
     raise RuntimeError("找不到可写的数据目录，请设置 INFOSORT_DATA_ROOT")
+
+
+def _repo_data_dir() -> Path | None:
+    """源码运行时是仓库 data/；冻结版是 dist/InfoSort/../../data（存在数据库才用）。"""
+    if not getattr(sys, "frozen", False):
+        return Path(__file__).resolve().parent.parent / "data"
+    candidate = exe_dir().parent.parent / "data"
+    return candidate if (candidate / "infosort.db").exists() else None
+
+
+def exe_dir() -> Path:
+    """exe 所在目录（打包后是 dist/InfoSort；源码运行时是仓库根）。"""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
 
 
 def db_path(root: Path | None = None) -> Path:
@@ -93,7 +112,10 @@ def output_dir(root: Path | None = None) -> Path:
 
 
 def app_base_dir() -> Path:
-    """资源根目录：源码运行时是仓库根；PyInstaller one-folder 时是 _internal。"""
+    """打包资源目录：源码运行时是仓库根；PyInstaller one-folder 时是 _internal。
+
+    注意：数据目录不要用这里，用 exe_dir()/data，避免写进 _internal。
+    """
     if getattr(sys, "frozen", False):
         return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
     return Path(__file__).resolve().parent.parent
@@ -113,8 +135,8 @@ def ollama_url() -> str:
 
 
 def t1_model() -> str:
-    """T1 默认模型（3B；7B 可用 INFOSORT_T1_MODEL 覆盖）。"""
-    return os.environ.get("INFOSORT_T1_MODEL", "qwen2.5:3b")
+    """T1 默认模型：本机装的是 7B 就用 7B；可用 INFOSORT_T1_MODEL 覆盖。"""
+    return os.environ.get("INFOSORT_T1_MODEL", "qwen2.5:7b")
 
 
 _LOCAL_WHISPER = Path(r"E:\DevTools\AI\Whisper\models")

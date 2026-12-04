@@ -224,11 +224,11 @@ export default function App() {
       notified.current.add(task.id);
       const label = task.kind === "asr" ? "字幕" : "关键画面";
       if (task.status === "done") {
-        notify("ok", `${label}完成：${task.item_id.slice(-8)}`);
+        notify("ok", `${label}完成：${task.title || task.item_id.slice(-8)}`);
         void refreshItems();
         void refreshStats();
       } else {
-        notify("error", `${label}失败：${task.message}`);
+        notify("error", `${label}失败：${task.title || task.item_id.slice(-8)} · ${task.message}`);
       }
     }
   }, [tasks, notify, refreshItems, refreshStats]);
@@ -239,7 +239,7 @@ export default function App() {
         kind === "asr" ? await api.startAsr(item.id) : await api.startFrames(item.id, 4);
       setTasks((current) => ({ ...current, [task.id]: task }));
       setItemTask((current) => ({ ...current, [item.id]: task.id }));
-      notify("info", kind === "asr" ? "开始补字幕（后台）…" : "开始抽关键画面（后台）…");
+      notify("info", kind === "asr" ? `开始给《${item.title}》补字幕（后台）…` : `开始给《${item.title}》抽关键画面（后台）…`);
     } catch (error) {
       showError(error);
     }
@@ -432,53 +432,69 @@ export default function App() {
                 </tr>
               </thead>
               <tbody>
-                {items.map((item) => (
-                  <tr key={item.id} className={selected.has(item.id) ? "selected" : ""}>
-                    <td className="check">
-                      <input
-                        type="checkbox"
-                        checked={selected.has(item.id)}
-                        onChange={() => toggle(item.id)}
-                      />
-                    </td>
-                    <td className="ellipsis" title={item.title}>
-                      {item.title || "（无标题）"}
-                    </td>
-                    <td>{item.platform}</td>
-                    <td>{item.duration_text}</td>
-                    <td>{item.chars}</td>
-                    <td>
-                      <span className={`status ${item.status}`}>
-                        {STATUS_LABEL[item.status] ?? item.status}
-                      </span>
-                    </td>
-                    <td className="row-actions">
-                      <button
-                        disabled={
-                          item.status !== "needs_text" ||
-                          Boolean(itemTask[item.id] && tasks[itemTask[item.id]]?.status === "running")
-                        }
-                        onClick={() => void handleMaterial("asr", item)}
-                        title="下载音频并本地转写（需要 yt-dlp 与 faster-whisper）"
-                      >
-                        补字幕
-                      </button>
-                      <button
-                        disabled={
-                          !item.url ||
-                          Boolean(itemTask[item.id] && tasks[itemTask[item.id]]?.status === "running")
-                        }
-                        onClick={() => void handleMaterial("frames", item)}
-                        title="无需字幕：下载低清视频按时长抽 4 张关键画面；生成时插入原文段落（没字幕则单独成节）"
-                      >
-                        抽画面
-                      </button>
-                      {itemTask[item.id] && tasks[itemTask[item.id]]?.status === "running" && (
-                        <span className="task-running">处理中…</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {items.map((item) => {
+                  const activeTask = itemTask[item.id] ? tasks[itemTask[item.id]] : undefined;
+                  const busy = activeTask?.status === "running";
+                  const taskText = !activeTask
+                    ? ""
+                    : busy
+                      ? activeTask.kind === "asr"
+                        ? "补字幕中…"
+                        : "抽画面中…"
+                      : activeTask.status === "done"
+                        ? activeTask.kind === "asr"
+                          ? "字幕已补"
+                          : `画面 ${item.frames} 张`
+                        : "失败";
+                  return (
+                    <tr key={item.id} className={selected.has(item.id) ? "selected" : ""}>
+                      <td className="check">
+                        <input
+                          type="checkbox"
+                          checked={selected.has(item.id)}
+                          onChange={() => toggle(item.id)}
+                        />
+                      </td>
+                      <td className="ellipsis" title={item.title}>
+                        {item.title || "（无标题）"}
+                      </td>
+                      <td>{item.platform}</td>
+                      <td>{item.duration_text}</td>
+                      <td>{item.chars}</td>
+                      <td>
+                        <span className={`status ${item.status}`}>
+                          {STATUS_LABEL[item.status] ?? item.status}
+                        </span>
+                      </td>
+                      <td className="row-actions">
+                        <button
+                          disabled={busy || item.status !== "needs_text"}
+                          onClick={() => void handleMaterial("asr", item)}
+                          title="下载音频并本地转写（需要 yt-dlp 与 faster-whisper）"
+                        >
+                          {item.status === "needs_text" ? "补字幕" : "已有字幕"}
+                        </button>
+                        <button
+                          disabled={busy || !item.url || item.frames > 0}
+                          onClick={() => void handleMaterial("frames", item)}
+                          title="无需字幕：下载低清视频抽 4 张关键画面；生成时插入原文段落"
+                        >
+                          {item.frames > 0 ? `已抽 ${item.frames} 张` : "抽画面"}
+                        </button>
+                        {taskText && (
+                          <span
+                            className={
+                              busy ? "task-running" : activeTask?.status === "done" ? "task-done" : "task-error"
+                            }
+                            title={activeTask?.message}
+                          >
+                            {taskText}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
                 {items.length === 0 && (
                   <tr>
                     <td colSpan={7} className="empty">
@@ -556,6 +572,12 @@ export default function App() {
             {result && (
               <div className="result">
                 <h3>已生成 {result.count} 个文件</h3>
+                {typeof result.t1_used === "number" && (
+                  <p className="hint">
+                    T1：改写 {result.t1_used} 条，降级 {result.t1_fallback ?? 0} 条
+                    {result.t1_available === false ? "（Ollama 不可用，输出为 T0 摘要）" : ""}
+                  </p>
+                )}
                 <ul>
                   {result.paths.map((path) => (
                     <li key={path}>

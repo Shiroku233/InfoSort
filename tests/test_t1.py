@@ -206,9 +206,9 @@ def test_service_uses_t1_and_records_calls(
         )
         assert outcome.t1_available is True
         assert outcome.t1_used == 1  # 只有一条有正文
-        content = outcome.paths[0].read_text(encoding="utf-8")
-        assert "T1 提炼后的结论" in content
-        assert "model: qwen2.5:3b" in content
+        contents = [path.read_text(encoding="utf-8") for path in outcome.paths]
+        assert any("T1 提炼后的结论" in content for content in contents)
+        assert any(f"model: {t1.t1_model()}" in content for content in contents)
         row = db.conn.execute("SELECT llm_calls FROM consumption_log ORDER BY id DESC LIMIT 1").fetchone()
         assert row["llm_calls"] == 2
     finally:

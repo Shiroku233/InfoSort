@@ -14,12 +14,13 @@ _LOCK = threading.Lock()
 _TASKS: dict[str, dict] = {}
 
 
-def submit(kind: str, item_id: str, fn: Callable[[], dict]) -> dict:
+def submit(kind: str, item_id: str, fn: Callable[[], dict], title: str = "") -> dict:
     task_id = secrets.token_hex(6)
     task = {
         "id": task_id,
         "kind": kind,
         "item_id": item_id,
+        "title": title,
         "status": "running",
         "message": "",
         "result": None,
