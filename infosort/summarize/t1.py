@@ -102,8 +102,12 @@ def analyze(
         result=replace(
             base,
             one_liner=one_liner,
-            points=merged,
+            background=base.one_liner,
+            steps=map_sections,
             sections=map_sections or base.sections,
+            points=merged,
+            actions=[],
+            terms=[],
             strength=3.0,
         ),
         calls=calls,
@@ -130,22 +134,28 @@ def build_map_prompt(title: str, lines: list[str], index: int, total: int) -> st
 
 def build_reduce_prompt(title: str, summaries: list[str], points: list[Point]) -> str:
     summary_text = "\n".join(f"- {summary}" for summary in summaries) or "（无）"
-    point_text = "\n".join(
-        f"[{point.ts or '[??:??]'}] {point.text}" for point in points
-    )
+    point_text = "\n".join(f"[{point.ts or '[??:??]'}] {point.text}" for point in points)
     return (
-        "你在整理一条视频的完整中文笔记。下面是各段概括和带时间戳的候选要点。\n"
+        "你在整理一条视频的学习笔记。目标：读者读完能复述视频的逻辑链、知道怎么用，"
+        "不必再看原片；信息密度优先，不要空话。\n"
+        "输入是各段概括和带时间戳的候选要点。\n"
+        "输出 JSON，字段如下：\n"
+        '{"thesis":"一句主旨：对象+关键结论（≤60字）",'
+        '"background":"2-3句：视频要解决什么问题、前提、为什么值得看",'
+        '"steps":[{"title":"环节名","body":"2-4句：机制/因果/为什么这样做","t":"mm:ss"}],'
+        '"facts":[{"text":"定义/数字/对比/结论","t":"mm:ss"}],'
+        '"actions":["可以直接照做的具体动作"],'
+        '"caveats":["前提、反例、风险"],'
+        '"terms":[{"term":"英文术语","meaning":"中文解释"}]}\n'
         "要求：\n"
-        "- one_liner：一句话说清视频主题（≤60 字）。\n"
-        "- sections：2–4 个主题；每个有 title 和 body，body 用 2–5 句解释原理/步骤/取舍，"
-        "不能只罗列术语或重复要点。\n"
-        "- points：4–6 条最重要的要点，每条是完整的一句话；t 必须从候选要点里选，不得编造。\n"
-        "- limitations：1–2 条原文明确提到的限制或没覆盖的问题。\n"
+        "- steps 3–6 个，按时间先后排列，body 之间要有因果递进，不能只是罗列术语；\n"
+        "- facts 3–6 条，写清“是什么/多少/和什么对比”，不要和 steps 重复；\n"
+        "- actions 0–5 条，写“能直接照做的动作”，不要复述概念；\n"
+        "- terms 0–8 条，把英文术语翻译成中文；\n"
+        "- t 只能从候选要点里选，不得编造。\n"
         f"标题：{title}\n"
         f"分块概括：\n{summary_text}\n"
-        f"候选要点：\n{point_text}\n"
-        '只输出 JSON：{"one_liner":"...","sections":[{"title":"...","body":"..."}],'
-        '"points":[{"text":"...","t":"mm:ss"}],"limitations":["..."]}'
+        f"候选要点：\n{point_text}"
     )
 
 
@@ -204,19 +214,28 @@ def _parse_map(data: dict) -> dict:
 
 def _parse_reduce(data: dict, merged: list[Point], base: T0Result) -> T0Result | None:
     parsed = _json_payload(data)
-    one_liner = str(parsed.get("one_liner") or "").strip()
-    raw_sections = parsed.get("sections")
-    sections: list[Section] = []
-    if isinstance(raw_sections, list):
-        for item in raw_sections[:4]:
+    thesis = str(parsed.get("thesis") or parsed.get("one_liner") or "").strip()
+    background = str(parsed.get("background") or "").strip()
+    raw_steps = parsed.get("steps") or parsed.get("sections")
+    steps: list[Section] = []
+    if isinstance(raw_steps, list):
+        for item in raw_steps[:6]:
             if not isinstance(item, dict):
                 continue
             title = str(item.get("title") or "").strip()
             body = str(item.get("body") or "").strip()
             if title and body:
-                sections.append(Section(label=title, text=truncate(body, 260)))
-    raw_points = parsed.get("points")
-    points: list[Point] = []
+                ts_ms = _parse_ts(item.get("t"))
+                steps.append(
+                    Section(
+                        label=title,
+                        text=truncate(body, 320),
+                        ts=f"[{_clock(ts_ms)}]" if ts_ms is not None else "",
+                        ts_ms=ts_ms,
+                    )
+                )
+    raw_points = parsed.get("facts") or parsed.get("points")
+    facts: list[Point] = []
     if isinstance(raw_points, list):
         for item in raw_points[:8]:
             if isinstance(item, str):
@@ -224,31 +243,71 @@ def _parse_reduce(data: dict, merged: list[Point], base: T0Result) -> T0Result |
             if not isinstance(item, dict):
                 continue
             text = str(item.get("text") or "").strip()
-            if not text or len(text) > 120:
+            if not text or len(text) > 140:
                 continue
             ts_ms = _parse_ts(item.get("t"))
             if ts_ms is None:
                 ts_ms = _match_ts(text, merged)
-            points.append(
+            facts.append(
                 Point(
                     text=text,
                     ts=f"[{_clock(ts_ms)}]" if ts_ms is not None else "",
                     ts_ms=ts_ms,
                 )
             )
-    if not one_liner or not sections or not points:
+    if not thesis or not steps:
         return None
-    limitations = [
-        str(item).strip() for item in parsed.get("limitations", []) if str(item).strip()
+    steps.sort(key=lambda step: (step.ts_ms is None, step.ts_ms or 0))
+    for step in steps:
+        if step.ts_ms is None:
+            step.ts_ms = _match_ts(step.text, merged) or _match_ts(step.label, merged)
+            if step.ts_ms is not None:
+                step.ts = f"[{_clock(step.ts_ms)}]"
+    step_texts = [step.text for step in steps]
+    cleaned_facts = [fact for fact in facts if not _too_similar(fact.text, step_texts)]
+    facts = cleaned_facts if len(cleaned_facts) >= 2 else facts
+    facts.sort(key=lambda fact: (fact.ts_ms is None, fact.ts_ms or 0))
+    raw_actions = [str(item).strip() for item in parsed.get("actions", []) if str(item).strip()]
+    actions = [
+        action
+        for action in raw_actions
+        if len(action) >= 6 and not _too_similar(action, step_texts)
+    ][:4]
+    raw_caveats = [str(item).strip() for item in parsed.get("caveats", []) if str(item).strip()]
+    caveats = [
+        item for item in raw_caveats
+        if any(key in item for key in ("局限", "风险", "不足", "前提", "无法", "不能", "不适用"))
     ][:3]
+    if not caveats:
+        caveats = ["视频没有明确说明适用边界或局限。"]
+    terms: list[tuple[str, str]] = []
+    for item in parsed.get("terms", []):
+        if isinstance(item, dict):
+            term = str(item.get("term") or "").strip()
+            meaning = str(item.get("meaning") or "").strip()
+            if term and meaning:
+                terms.append((term, meaning))
     return replace(
         base,
-        one_liner=one_liner,
-        points=points[:8],
-        sections=sections,
-        limitations=limitations or base.limitations,
-        strength=3.2,
+        one_liner=thesis,
+        background=background or base.one_liner,
+        steps=steps,
+        sections=steps,
+        points=facts or merged,
+        actions=actions,
+        terms=terms[:8],
+        limitations=caveats,
+        strength=3.5,
     )
+
+
+def _too_similar(text: str, others: list[str]) -> bool:
+    for other in others:
+        if _similar(text, other):
+            return True
+        if len(text) >= 8 and (text in other or other in text):
+            return True
+    return False
 
 
 def _match_ts(text: str, candidates: list[Point]) -> int | None:

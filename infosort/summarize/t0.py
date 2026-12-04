@@ -36,6 +36,7 @@ class Section:
     text: str
     ts: str = ""
     score: float = 0.0
+    ts_ms: int | None = None
 
 
 @dataclass
@@ -48,6 +49,11 @@ class T0Result:
     keywords: list[str] = field(default_factory=list)
     info_insufficient: bool = False
     strength: float = 0.0
+    # T1 笔记专用（T0 留空）
+    background: str = ""
+    steps: list[Section] = field(default_factory=list)
+    actions: list[str] = field(default_factory=list)
+    terms: list[tuple[str, str]] = field(default_factory=list)
 
 
 def summarize(

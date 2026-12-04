@@ -84,10 +84,14 @@ def render_item(
     tags: list[str] | None = None,
 ) -> str:
     created = created_at or to_iso_z(utc_now())
-    template = _environment().get_template(f"{style}.md.j2")
+    is_note = model != "none" and style in {"standard", "brief"}
+    template = _environment().get_template(
+        "note.md.j2" if is_note else f"{style}.md.j2"
+    )
     base_url = item["url"] if item["platform"] == "bilibili" else ""
     points = [_with_ts(point.text, point.ts, point.ts_ms, base_url) for point in summary.points]
-    sections = [{"label": section.label, "text": section.text} for section in summary.sections]
+    sections = [{"label": section.label, "text": section.text, "ts": section.ts}
+                for section in summary.sections]
     quote_text = (
         _with_ts(summary.quote.text, summary.quote.ts, summary.quote.ts_ms, base_url)
         if summary.quote
@@ -96,6 +100,10 @@ def render_item(
     base_context = {
         "title": item["title"] or "无标题",
         "one_liner": summary.one_liner,
+        "background": summary.background or summary.one_liner,
+        "actions": summary.actions,
+        "terms": summary.terms,
+        "caveats": summary.limitations,
         "quote_text": quote_text,
         "limitations": summary.limitations,
         "platform": item["platform"],
@@ -134,7 +142,13 @@ def render_item(
 
 
 def _render(template: Any, base: dict, points: list[str], sections: list[dict]) -> str:
-    return template.render(**base, points=points, sections=sections)
+    return template.render(
+        **base,
+        points=points,
+        sections=sections,
+        facts=points,
+        steps=sections,
+    )
 
 
 def _with_ts(text: str, ts: str, ts_ms: int | None = None, base_url: str = "") -> str:

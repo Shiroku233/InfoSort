@@ -89,6 +89,31 @@ def test_bilibili_timestamps_are_clickable(data_root: Path, bili_json: Path) -> 
         db.close()
 
 
+def test_t1_note_has_logic_chain(data_root: Path, bili_json: Path) -> None:
+    from dataclasses import replace
+
+    from infosort.summarize.t0 import Section
+
+    db, item, text = _prepare(data_root, bili_json)
+    try:
+        summary = summarize(item["title"], text, None, "standard")
+        summary = replace(
+            summary,
+            background="这条视频讲收藏系统的设计。",
+            steps=[Section(label="收藏的本质", text="收藏不是仓库，是队列。", ts="[00:30]")],
+            actions=["建立三个队列"],
+            terms=[("queue", "队列")],
+        )
+        md = render_item(item, summary, style="standard", model="qwen2.5:3b")
+        assert "## 逻辑链" in md
+        assert "## 怎么用" in md
+        assert "## 术语" in md
+        assert "收藏不是仓库，是队列。" in md
+        assert "model: qwen2.5:3b" in md
+    finally:
+        db.close()
+
+
 def test_standard_output_respects_length_limit(data_root: Path, bili_json: Path) -> None:
     db, item, _ = _prepare(data_root, bili_json)
     try:
