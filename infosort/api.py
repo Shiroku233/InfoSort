@@ -8,6 +8,8 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__, importers
@@ -63,23 +65,36 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         finally:
             db.close()
 
-    @app.get("/")
-    def index() -> dict:
-        return {
-            "app": "InfoSort",
-            "version": __version__,
-            "data_root": str(root),
-            "docs": "/docs",
-            "api": [
-                "/api/health",
-                "/api/items",
-                "/api/import",
-                "/api/import/preview",
-                "/api/estimate",
-                "/api/runs",
-                "/api/settings",
-            ],
-        }
+    static_dir = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+    has_ui = (static_dir / "index.html").exists()
+    if has_ui:
+        assets = static_dir / "assets"
+        if assets.exists():
+            app.mount("/assets", StaticFiles(directory=assets), name="assets")
+
+        @app.get("/", include_in_schema=False)
+        def ui_index() -> FileResponse:
+            return FileResponse(static_dir / "index.html")
+    else:
+
+        @app.get("/")
+        def index() -> dict:
+            return {
+                "app": "InfoSort",
+                "version": __version__,
+                "data_root": str(root),
+                "docs": "/docs",
+                "message": "前端未构建：在 frontend/ 下 npm install && npm run build",
+                "api": [
+                    "/api/health",
+                    "/api/items",
+                    "/api/import",
+                    "/api/import/preview",
+                    "/api/estimate",
+                    "/api/runs",
+                    "/api/settings",
+                ],
+            }
 
     @app.get("/api/health")
     def health(db: Db = Depends(get_db)) -> dict:

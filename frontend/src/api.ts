@@ -1,0 +1,167 @@
+export type Style = "brief" | "standard" | "digest";
+
+export interface Item {
+  id: string;
+  title: string;
+  platform: string;
+  url: string;
+  author: string;
+  duration_sec: number | null;
+  duration_text: string;
+  status: string;
+  collection_id: string | null;
+  published_at: string | null;
+  chars: number;
+}
+
+export interface PreviewItem {
+  platform: string;
+  title: string;
+  url: string;
+  author: string;
+  duration_sec: number | null;
+  collection: string | null;
+  content_type: string;
+  chars: number;
+  segments: number;
+}
+
+export interface Preview {
+  path: string;
+  source_tool: string;
+  files: number;
+  total: number;
+  items: PreviewItem[];
+  warnings: string[];
+}
+
+export interface Estimate {
+  count: number;
+  total_duration_sec: number;
+  chunked_items: number;
+  chunks: number;
+  llm_calls: number;
+  est_seconds: number;
+  output_files: number;
+}
+
+export interface Decision {
+  ok: boolean;
+  needs_confirm: boolean;
+  errors: string[];
+  warnings: string[];
+}
+
+export interface RunResult {
+  run_id: string;
+  paths: string[];
+  elapsed_ms: number;
+  count: number;
+}
+
+export interface Settings {
+  output_dir: string;
+  t1_enabled: boolean;
+  policy: Record<string, unknown>;
+}
+
+export interface Stats {
+  total: number;
+  by_status: Record<string, number>;
+  by_platform: Record<string, number>;
+}
+
+export class ApiError extends Error {
+  status: number;
+  detail: unknown;
+
+  constructor(status: number, message: string, detail: unknown) {
+    super(message);
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+  });
+  const text = await response.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!response.ok) {
+    const detail = data?.detail;
+    const message = typeof detail === "string" ? detail : JSON.stringify(detail ?? data);
+    throw new ApiError(response.status, message, detail);
+  }
+  return data as T;
+}
+
+export function health() {
+  return request<{ ok: boolean; version: string; items: number; data_root: string }>("/api/health");
+}
+
+export function stats() {
+  return request<Stats>("/api/stats");
+}
+
+export function listItems(params: {
+  query?: string;
+  platform?: string;
+  status?: string;
+  limit?: number;
+}) {
+  const search = new URLSearchParams();
+  if (params.query) search.set("query", params.query);
+  if (params.platform) search.set("platform", params.platform);
+  if (params.status) search.set("status", params.status);
+  search.set("limit", String(params.limit ?? 100));
+  return request<{ items: Item[]; count: number }>(`/api/items?${search.toString()}`);
+}
+
+export function previewImport(path: string) {
+  return request<Preview>("/api/import/preview", {
+    method: "POST",
+    body: JSON.stringify({ path }),
+  });
+}
+
+export function importPath(path: string) {
+  return request<{
+    batch_id: string;
+    total: number;
+    created: number;
+    skipped: number;
+    needs_text: number;
+    needs_review: number;
+    warnings: string[];
+  }>("/api/import", { method: "POST", body: JSON.stringify({ path }) });
+}
+
+export function estimate(itemIds: string[], style: Style, t1: boolean) {
+  return request<{ estimate: Estimate; decision: Decision; duration_text: string }>(
+    "/api/estimate",
+    { method: "POST", body: JSON.stringify({ item_ids: itemIds, style, t1 }) },
+  );
+}
+
+export function runSummaries(
+  itemIds: string[],
+  style: Style,
+  theme: string | null,
+  t1: boolean,
+  confirm: boolean,
+) {
+  return request<RunResult>("/api/runs", {
+    method: "POST",
+    body: JSON.stringify({ item_ids: itemIds, style, theme, t1, confirm }),
+  });
+}
+
+export function getSettings() {
+  return request<Settings>("/api/settings");
+}
+
+export function saveSettings(payload: { output_dir?: string; t1_enabled?: boolean }) {
+  return request<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(payload) });
+}

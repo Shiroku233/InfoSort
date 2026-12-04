@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from infosort.api import create_app
@@ -16,6 +17,16 @@ def test_health(work_dir: Path) -> None:
     response = _client(work_dir).get("/api/health")
     assert response.status_code == 200
     assert response.json()["ok"] is True
+
+
+def test_ui_served_when_built(work_dir: Path) -> None:
+    dist = Path(__file__).resolve().parents[1] / "frontend" / "dist" / "index.html"
+    if not dist.exists():
+        pytest.skip("前端未构建（cd frontend && npm run build）")
+    response = _client(work_dir).get("/")
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "InfoSort" in response.text
 
 
 def test_import_preview_and_commit(work_dir: Path, bili_json: Path) -> None:

@@ -4,7 +4,7 @@
 >
 > InfoSort 不采集内容：它只导入你用现有开源工具导出的文件，做轻量提炼，写出 `.md`。
 
-**状态**：v0.5 已开工（2026-12-04）。文档与约定冻结；v0.1 代码骨架跑通（导入 / 库 / 限制 / T0 / CLI / 本地 API），Web UI 与打包未开始。
+**状态**：v0.6 已开工（2026-12-04）。文档与约定冻结；v0.1 代码骨架跑通（导入 / 库 / 限制 / T0 / CLI / 本地 API / Web UI），打包与 T1 未开始。
 **一句话**：**不做采集器，做采集器的下游；不追求全自动，追求“选中的内容真的被消化”。**
 
 ---
@@ -129,3 +129,18 @@ uv run python -m infosort serve            # 默认 127.0.0.1:8765
   `GET /api/runs`、`GET|PUT /api/settings`、`GET /api/stats`。
 - 超限（>20 条、单条 >90 分钟等）返回 `409` + 具体原因；`estimate` 与 `runs` 共用同一套 policy。
 - CORS 只放行 Vite 开发端口（5173），前端接入后不需要额外配置。
+
+---
+
+## 9. Web UI（v0.1）
+
+```powershell
+cd frontend
+npm install
+npm run dev        # 开发：http://127.0.0.1:5173（/api 代理到 8765）
+npm run build      # 产物 frontend/dist，会被 infosort serve 直接托管
+```
+
+- 页面：导入（预览/确认）、库（搜索/筛选/勾选）、运行（模板/估算/拦截/结果）、设置（输出目录、T1 开关）。
+- 构建完成后 `uv run python -m infosort serve` 打开 `http://127.0.0.1:8765` 就是完整界面；未构建时 `/` 返回 JSON 提示。
+- 样式暂时用原生 CSS（docs/04 的 Tailwind + shadcn 留到稳定后再替换，不影响功能）。
