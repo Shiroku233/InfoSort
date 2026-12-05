@@ -64,11 +64,19 @@ class _FakeResponse:
     status_code = 200
     text = ""
 
+    def __init__(self, content: str = "# 教学稿\n\n内容", finish: str | None = None) -> None:
+        self._content = content
+        self._finish = finish
+
     def raise_for_status(self) -> None:
         return None
 
     def json(self) -> dict:
-        return {"choices": [{"message": {"content": "# 教学稿\n\n内容"}}]}
+        return {
+            "choices": [
+                {"message": {"content": self._content}, "finish_reason": self._finish}
+            ]
+        }
 
 
 def test_external_ai_expand(monkeypatch) -> None:
@@ -77,3 +85,23 @@ def test_external_ai_expand(monkeypatch) -> None:
         "标题", "# 提纲", "原文段落", base_url="https://x/v1", model="m", key="k"
     )
     assert markdown.startswith("# 教学稿")
+
+
+def test_external_ai_continues_when_truncated(monkeypatch) -> None:
+    responses = [
+        _FakeResponse("前半段", finish="length"),
+        _FakeResponse("后半段", finish="stop"),
+    ]
+    calls = {"n": 0}
+
+    def fake_post(*args: object, **kwargs: object) -> _FakeResponse:
+        response = responses[min(calls["n"], len(responses) - 1)]
+        calls["n"] += 1
+        return response
+
+    monkeypatch.setattr(external_ai.httpx, "post", fake_post)
+    markdown = external_ai.expand(
+        "标题", "# 提纲", "原文", base_url="https://x/v1", model="m", key="k"
+    )
+    assert "前半段" in markdown and "后半段" in markdown
+    assert calls["n"] == 2

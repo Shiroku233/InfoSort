@@ -60,7 +60,7 @@ export default function App() {
   const [notes, setNotes] = useState<Record<string, api.NotesResponse["notes"]>>({});
   const [notePreview, setNotePreview] = useState<{ title: string; markdown: string } | null>(null);
   const [aiSettings, setAiSettings] = useState<AISettings | null>(null);
-  const [aiForm, setAiForm] = useState({ base_url: "", model: "", api_key: "", max_tokens: 6000 });
+  const [aiForm, setAiForm] = useState({ base_url: "", model: "", api_key: "", max_tokens: 8000 });
 
   const selectedIds = useMemo(() => Array.from(selected), [selected]);
   const selectedKey = useMemo(() => [...selectedIds].sort().join(","), [selectedIds]);
@@ -224,7 +224,7 @@ export default function App() {
         base_url: aiSettings.base_url,
         model: aiSettings.model,
         api_key: "",
-        max_tokens: aiSettings.max_tokens ?? 6000,
+        max_tokens: aiSettings.max_tokens ?? 8000,
       });
     }
   }, [aiSettings]);
@@ -799,7 +799,7 @@ export default function App() {
                   max={32000}
                   value={aiForm.max_tokens}
                   onChange={(event) =>
-                    setAiForm({ ...aiForm, max_tokens: Number(event.target.value) || 6000 })
+                    setAiForm({ ...aiForm, max_tokens: Number(event.target.value) || 8000 })
                   }
                 />
               </label>

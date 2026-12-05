@@ -16,11 +16,11 @@ def api_key(db) -> str:
 
 
 def config(db) -> dict:
-    raw = db.get_setting("ai_max_tokens", "6000") or "6000"
+    raw = db.get_setting("ai_max_tokens", "8000") or "8000"
     try:
         max_tokens = max(512, min(int(raw), 32000))
     except ValueError:
-        max_tokens = 6000
+        max_tokens = 8000
     return {
         "base_url": db.get_setting("ai_base_url", ""),
         "model": db.get_setting("ai_model", ""),
@@ -45,6 +45,13 @@ SYSTEM_PROMPT = (
 )
 
 
+def _endpoint(base_url: str) -> str:
+    url = base_url.rstrip("/")
+    if not url.endswith("/chat/completions"):
+        url += "/chat/completions"
+    return url
+
+
 def expand(
     title: str,
     raw_markdown: str,
@@ -54,24 +61,51 @@ def expand(
     model: str,
     key: str,
     timeout: float = 180.0,
-    max_tokens: int = 6000,
+    max_tokens: int = 8000,
 ) -> str:
     if not base_url or not model or not key:
         raise ExternalAIError("外部 AI 未配置：需要 base_url、model 和 API Key")
-    url = base_url.rstrip("/")
-    if not url.endswith("/chat/completions"):
-        url += "/chat/completions"
+    url = _endpoint(base_url)
     user = (
         f"标题：{title}\n\n"
         f"本地提纲：\n{raw_markdown[:12000]}\n\n"
         f"原文段落：\n{transcript[:12000]}"
     )
+    messages: list[dict] = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": user},
+    ]
+    parts: list[str] = []
+    finish: str | None = None
+    for _ in range(3):
+        content, finish = _chat(url, messages, model, key, timeout, max_tokens)
+        parts.append(content)
+        if finish != "length":
+            break
+        messages += [
+            {"role": "assistant", "content": content},
+            {"role": "user", "content": "请从断点继续写完，不要重复已写内容。"},
+        ]
+    markdown = "\n".join(part for part in parts if part).strip()
+    if finish == "length":
+        markdown += (
+            "\n\n> 注：输出达到 max_tokens 上限，可能仍未写完；"
+            "请在设置里调大“最大输出 tokens”后重新润色。"
+        )
+    return markdown
+
+
+def _chat(
+    url: str,
+    messages: list[dict],
+    model: str,
+    key: str,
+    timeout: float,
+    max_tokens: int,
+) -> tuple[str, str | None]:
     payload = {
         "model": model,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user},
-        ],
+        "messages": messages,
         "temperature": 0.4,
         "max_tokens": max_tokens,
         "stream": False,
@@ -112,4 +146,4 @@ def expand(
             f"外部 AI 返回为空（finish_reason={finish or '未知'}，响应字段={keys}）。"
             "若使用推理模型，请把最大输出 tokens 调大，或换非推理模型"
         )
-    return content.strip()
+    return content.strip(), finish
