@@ -29,3 +29,6 @@ frontend/dist/
 # 打包
 build/
 dist/
+
+# 设计文档：本地保留，不入库（接入远程前需清理历史，见 REMOTE-CHECKLIST.md）
+docs/
