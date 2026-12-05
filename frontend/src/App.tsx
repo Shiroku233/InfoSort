@@ -74,6 +74,11 @@ export default function App() {
   const [selectionText, setSelectionText] = useState("");
   const [chatInput, setChatInput] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
+  const [chooser, setChooser] = useState<{
+    itemId: string;
+    title: string;
+    mode: "download" | "preview";
+  } | null>(null);
   const [aiSettings, setAiSettings] = useState<AISettings | null>(null);
   const [aiForm, setAiForm] = useState({ base_url: "", model: "", api_key: "", max_tokens: 0 });
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -87,6 +92,7 @@ export default function App() {
   const t1 = settings?.t1_enabled ?? false;
   const readerNote = reader ? notes[reader.itemId]?.[reader.kind] : undefined;
   const readerKey = reader ? `${reader.itemId}:${reader.kind}` : "";
+  const chooserNotes = chooser ? (notes[chooser.itemId] ?? {}) : {};
 
   const notify = useCallback((kind: "info" | "error" | "ok", text: string) => {
     setMessage({ kind, text });
@@ -555,6 +561,12 @@ export default function App() {
                   desc: "用 MarkDownload 等工具保存的网页正文，直接是 .md 文件。",
                   example: "E:\\Exports\\markdown",
                 },
+                {
+                  title: "知乎文章",
+                  tag: "知乎 · .html",
+                  desc: "知乎文章页「另存为」的 HTML；自动提取标题、作者、正文。",
+                  example: "E:\\Exports\\zhihu",
+                },
               ].map((card) => (
                 <button
                   key={card.title}
@@ -886,10 +898,26 @@ export default function App() {
                         </div>
                         <div className="note-actions">
                           <button
-                            disabled={!entryNotes.raw}
-                            onClick={() => showPreview(entry.item_id, "raw")}
+                            onClick={() =>
+                              setChooser({
+                                itemId: entry.item_id,
+                                title: entry.title,
+                                mode: "download",
+                              })
+                            }
                           >
-                            预览初稿
+                            导出
+                          </button>
+                          <button
+                            onClick={() =>
+                              setChooser({
+                                itemId: entry.item_id,
+                                title: entry.title,
+                                mode: "preview",
+                              })
+                            }
+                          >
+                            预览
                           </button>
                           <button
                             onClick={() =>
@@ -902,32 +930,13 @@ export default function App() {
                           >
                             阅读/追问
                           </button>
-                          <button
-                            disabled={!entryNotes.raw}
-                            onClick={() => void downloadNote(entry.item_id, "raw")}
-                          >
-                            下载初稿
-                          </button>
-                          {entryNotes.processed ? (
-                            <>
-                              <button onClick={() => showPreview(entry.item_id, "processed")}>
-                                预览精修稿
-                              </button>
-                              <button
-                                onClick={() => void downloadNote(entry.item_id, "processed")}
-                              >
-                                下载精修稿
-                              </button>
-                            </>
-                          ) : aiSettings?.has_key ? (
+                          {!entryNotes.processed && aiSettings?.has_key && (
                             <button
                               disabled={busy}
                               onClick={() => void handleProcess(entry.item_id)}
                             >
                               {busy ? "精修中…" : "AI 精修"}
                             </button>
-                          ) : (
-                            <span className="hint">未配置 AI 接口</span>
                           )}
                           {entryTask && (
                             <span
@@ -1220,6 +1229,60 @@ export default function App() {
                 </div>
               </aside>
             </div>
+          </div>
+        </div>
+      )}
+      {chooser && (
+        <div className="modal-backdrop" onClick={() => setChooser(null)}>
+          <div className="modal chooser-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-head">
+              <h3>
+                {chooser.mode === "download" ? "导出" : "预览"} · {chooser.title}
+              </h3>
+              <button onClick={() => setChooser(null)} aria-label="关闭选择">
+                ×
+              </button>
+            </div>
+            <div className="version-list">
+              <button
+                disabled={!chooserNotes.raw}
+                onClick={() => {
+                  const target = chooser;
+                  setChooser(null);
+                  if (target.mode === "download") void downloadNote(target.itemId, "raw");
+                  else showPreview(target.itemId, "raw");
+                }}
+              >
+                <strong>初稿</strong>
+                <span>本地生成，未经 AI 精修；快、免费</span>
+              </button>
+              <button
+                disabled={!chooserNotes.processed}
+                onClick={() => {
+                  const target = chooser;
+                  setChooser(null);
+                  if (target.mode === "download") void downloadNote(target.itemId, "processed");
+                  else showPreview(target.itemId, "processed");
+                }}
+              >
+                <strong>精修稿</strong>
+                <span>外部 AI 教学笔记；有例子、误区、自测</span>
+              </button>
+            </div>
+            {chooserNotes.processed && aiSettings?.has_key && (
+              <div className="row">
+                <button
+                  onClick={() => {
+                    const itemId = chooser.itemId;
+                    setChooser(null);
+                    void handleProcess(itemId);
+                  }}
+                >
+                  重新精修
+                </button>
+                <span className="hint">重新调用 AI，会覆盖当前精修稿</span>
+              </div>
+            )}
           </div>
         </div>
       )}

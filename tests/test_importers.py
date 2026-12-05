@@ -166,6 +166,37 @@ def test_bilishelf_v1_pages_split(work_dir: Path) -> None:
     assert second.platform_item_id.endswith("-p2")
 
 
+def test_zhihu_html_article(work_dir: Path) -> None:
+    path = work_dir / "zhihu.html"
+    path.write_text(
+        """<!doctype html><html><head>
+        <title>测试文章 - 知乎</title>
+        <link rel="canonical" href="https://zhuanlan.zhihu.com/p/12345">
+        <meta name="author" content="测试作者">
+        </head><body><article>
+        <h1>测试文章</h1>
+        <div class="Post-RichText">
+          <p>第一段内容。</p>
+          <h2>小节标题</h2>
+          <ul><li>要点一</li><li>要点二</li></ul>
+          <pre><code>print(1)</code></pre>
+        </div>
+        </article></body></html>""",
+        encoding="utf-8",
+    )
+    result = importers.load(path)
+    assert len(result.items) == 1
+    item = result.items[0]
+    assert item.platform == "zhihu"
+    assert item.title == "测试文章"
+    assert item.author == "测试作者"
+    assert item.platform_item_id == "article-12345"
+    assert "## 小节标题" in item.content
+    assert "- 要点一" in item.content
+    assert "print(1)" in item.content
+    assert item.content_type == "article"
+
+
 def test_generic_json_contract(work_dir: Path) -> None:
     path = work_dir / "generic.json"
     path.write_text(

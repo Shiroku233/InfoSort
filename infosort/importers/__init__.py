@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import bili_shelf, generic_json, markdown_importer, ytdlp
+from . import bili_shelf, generic_json, markdown_importer, ytdlp, zhihu_html
 from .base import ImportResult
 
 JSON_SUFFIX = ".json"
@@ -39,8 +39,13 @@ def _load_dir(folder: Path) -> ImportResult:
     for csv_file in sorted(folder.rglob("*.csv")):
         merged.merge(bili_shelf.load(csv_file))
         handled += 1
+    html_files = [f for f in folder.rglob("*") if f.suffix.lower() in {".html", ".htm"}]
+    if html_files:
+        for html_file in sorted(html_files):
+            merged.merge(zhihu_html.load(html_file))
+        handled += 1
     if not handled:
-        merged.warnings.append(f"{folder}: 没有可识别的 .json/.csv/.md/.info.json")
+        merged.warnings.append(f"{folder}: 没有可识别的 .json/.csv/.md/.html/.info.json")
     return merged
 
 
@@ -54,6 +59,8 @@ def _load_file(p: Path) -> ImportResult:
         return bili_shelf.load(p)
     if suffix == ".md":
         return markdown_importer.load(p)
+    if suffix in {".html", ".htm"}:
+        return zhihu_html.load(p)
     return ImportResult(warnings=[f"不支持的格式：{p.name}"])
 
 
