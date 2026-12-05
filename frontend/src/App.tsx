@@ -74,6 +74,12 @@ export default function App() {
     setMessage({ kind, text });
   }, []);
 
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(() => setMessage(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [message]);
+
   const showError = useCallback((error: unknown) => {
     if (error instanceof api.ApiError) {
       const detail = error.detail;
@@ -349,18 +355,32 @@ export default function App() {
     setSelected(new Set(items.map((item) => item.id)));
   }
 
+  function toggleAllVisible() {
+    const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
+    setSelected(allSelected ? new Set() : new Set(items.map((item) => item.id)));
+  }
+
   return (
     <div className="app">
       <header className="topbar">
         <div>
-          <h1>InfoSort</h1>
-          <p className="subtitle">把已收藏的视频/文章，变成可编辑、可检索、可引用的 Markdown。</p>
+          <div className="brand">
+            <span className="brand-mark">IS</span>
+            <div>
+              <h1>InfoSort</h1>
+              <p className="subtitle">把已收藏的视频/文章，变成可编辑、可检索、可引用的 Markdown。</p>
+            </div>
+          </div>
+          <p className="meta-line">数据目录：{health?.data_root ?? "—"} · v{health?.version ?? "—"}</p>
         </div>
         <div className="badges">
-          <span className="badge">条目 {stats?.total ?? health?.items ?? 0}</span>
-          <span className="badge">有文本 {stats?.by_status?.ready ?? 0}</span>
-          <span className="badge">缺字幕 {stats?.by_status?.needs_text ?? 0}</span>
-          <span className="badge">T1 {t1 ? "开" : "关"}</span>
+          <span className="badge">条目 <strong>{stats?.total ?? health?.items ?? 0}</strong></span>
+          <span className="badge">有文本 <strong>{stats?.by_status?.ready ?? 0}</strong></span>
+          <span className="badge">缺字幕 <strong>{stats?.by_status?.needs_text ?? 0}</strong></span>
+          <span className={`badge ${t1 ? "accent" : ""}`}>T1 {t1 ? "开" : "关"}</span>
+          <span className={`badge ${aiSettings?.has_key ? "accent" : ""}`}>
+            AI {aiSettings?.has_key ? "已配" : "未配"}
+          </span>
         </div>
       </header>
 
@@ -397,6 +417,17 @@ export default function App() {
             <p className="hint">
               导入后会自动给「缺字幕」条目排队补字幕（后台任务）；失败或超 90 分钟的条目会保持缺字幕状态。
             </p>
+            <div className="chips">
+              {[
+                "E:\\Exports\\bilibili",
+                "E:\\Exports\\collection.json",
+                "E:\\DevTools\\Projects\\InfoSort\\.demo\\real",
+              ].map((example) => (
+                <button key={example} className="chip" onClick={() => setImportPath(example)}>
+                  {example}
+                </button>
+              ))}
+            </div>
             <div className="row">
               <input
                 className="grow"
@@ -507,7 +538,14 @@ export default function App() {
             <table>
               <thead>
                 <tr>
-                  <th className="check" />
+                  <th className="check">
+                    <input
+                      type="checkbox"
+                      checked={items.length > 0 && items.every((item) => selected.has(item.id))}
+                      onChange={toggleAllVisible}
+                      aria-label="全选当前列表"
+                    />
+                  </th>
                   <th>标题</th>
                   <th>平台</th>
                   <th>时长</th>
@@ -624,11 +662,8 @@ export default function App() {
                 用 T1 本地模型（不可用自动降级 T0）
               </label>
               <span className="spacer" />
-              <button
-                className="primary"
-                onClick={() => void handleGenerateRaw()}
-                disabled={running || selected.size === 0}
-              >
+              <button className="primary" onClick={() => void handleGenerateRaw()} disabled={running || selected.size === 0}>
+                {running && <span className="spinner" />}
                 {running ? "生成中…" : "生成 RAW"}
               </button>
             </div>
@@ -855,9 +890,18 @@ export default function App() {
           <div className="modal" onClick={(event) => event.stopPropagation()}>
             <div className="modal-head">
               <h3>{notePreview.title}</h3>
-              <button onClick={() => setNotePreview(null)} aria-label="关闭预览">
-                ×
-              </button>
+              <div className="row">
+                <button
+                  onClick={() =>
+                    void navigator.clipboard?.writeText(notePreview.markdown)
+                  }
+                >
+                  复制 Markdown
+                </button>
+                <button onClick={() => setNotePreview(null)} aria-label="关闭预览">
+                  ×
+                </button>
+              </div>
             </div>
             <div
               className="markdown-body"
