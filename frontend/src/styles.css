@@ -891,6 +891,151 @@ td.check input {
   font-size: 11.5px;
 }
 
+.session-note {
+  margin: -6px 0 16px;
+  padding: 8px 12px;
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+  color: #92400e;
+  border-radius: 9px;
+  font-size: 12px;
+}
+
+.settings-fab {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 19px;
+  display: grid;
+  place-items: center;
+  box-shadow: var(--shadow-lg);
+  z-index: 40;
+}
+
+.settings-fab:hover {
+  color: var(--accent);
+  border-color: #c7d4ee;
+}
+
+.settings-modal {
+  width: min(620px, 100%);
+}
+
+.settings-body {
+  padding: 18px 22px 22px;
+  overflow: auto;
+}
+
+.settings-body .settings-section:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+.limit-list {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.9;
+}
+
+.import-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.import-card {
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.1s;
+}
+
+.import-card:hover {
+  border-color: var(--accent);
+  box-shadow: 0 8px 22px rgba(59, 108, 246, 0.12);
+  color: var(--ink);
+  transform: translateY(-1px);
+}
+
+.import-tag {
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.import-card strong {
+  font-size: 13.5px;
+}
+
+.import-desc {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.import-card code {
+  font-size: 11px;
+  color: #64748b;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 2px 6px;
+  word-break: break-all;
+}
+
+.note-task {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ok);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.note-task.running {
+  color: var(--accent);
+}
+
+.note-task.running::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid #c7d7ff;
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+
+.note-task.error {
+  color: var(--error);
+}
+
+@media (max-width: 900px) {
+  .import-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 760px) {
   .app {
     padding: 20px 14px 48px;

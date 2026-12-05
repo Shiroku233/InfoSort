@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Literal
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -21,6 +24,7 @@ from .ingest import ingest
 from .policy import PolicyError
 from .service import build_raw, execute_run, export_note, plan, process_note
 from .text import human_duration
+from .writer import build_filename
 
 StyleName = Literal["brief", "standard", "digest"]
 
@@ -43,6 +47,7 @@ class RunRequest(EstimateRequest):
 class SettingsRequest(BaseModel):
     output_dir: str | None = None
     t1_enabled: bool | None = None
+    export_write_file: bool | None = None
 
 
 class AsrTaskRequest(BaseModel):
@@ -70,6 +75,15 @@ class ExportRequest(BaseModel):
     kind: Literal["raw", "processed"]
 
 
+class ZipItem(BaseModel):
+    item_id: str
+    kind: Literal["raw", "processed"] = "raw"
+
+
+class ZipRequest(BaseModel):
+    items: list[ZipItem] = Field(min_length=1)
+
+
 class AISettingsRequest(BaseModel):
     base_url: str = ""
     model: str = ""
@@ -89,6 +103,25 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         description="把已收藏的视频/文章变成可编辑的 Markdown 摘要（本地、单用户）",
     )
     app.state.root = root
+
+    def _clear_session_cache() -> None:
+        try:
+            cache_db = Db(db_path(root))
+            try:
+                cache_db.conn.execute("DELETE FROM notes")
+                cache_db.conn.commit()
+            finally:
+                cache_db.close()
+        except Exception:  # noqa: BLE001 - 缓存清理失败不阻塞启动/退出
+            log.get_logger().exception("清理会话缓存失败")
+
+    @app.on_event("startup")
+    def _purge_on_start() -> None:
+        _clear_session_cache()
+
+    @app.on_event("shutdown")
+    def _purge_on_stop() -> None:
+        _clear_session_cache()
 
     @app.middleware("http")
     async def log_unhandled_errors(request, call_next):  # type: ignore[no-untyped-def]
@@ -358,6 +391,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         return {
             "output_dir": db.get_setting("output_dir", str(output_dir(root))),
             "t1_enabled": db.get_setting("t1_enabled", "1") == "1",
+            "export_write_file": db.get_setting("export_write_file", "0") == "1",
             "ollama_url": ollama_url(),
             "t1_model": t1_model(),
             "policy": Policy().as_dict(),
@@ -372,6 +406,8 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             db.set_setting("output_dir", str(target))
         if request.t1_enabled is not None:
             db.set_setting("t1_enabled", "1" if request.t1_enabled else "0")
+        if request.export_write_file is not None:
+            db.set_setting("export_write_file", "1" if request.export_write_file else "0")
         return get_settings(db)
 
     @app.get("/api/stats")
@@ -501,6 +537,58 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"item_id": item_id, "kind": request.kind, "path": str(path)}
+
+    @app.get("/api/notes/{item_id}/download")
+    def download_note(
+        item_id: str,
+        kind: Literal["raw", "processed"] = Query(default="raw"),
+        db: Db = Depends(get_db),
+    ) -> Response:
+        item = db.get_item(item_id)
+        note = db.get_note(item_id, kind)
+        if item is None:
+            raise HTTPException(status_code=404, detail="条目不存在")
+        if note is None:
+            raise HTTPException(status_code=404, detail=f"还没有{('初稿' if kind == 'raw' else '精修稿')}")
+        filename = build_filename(item)
+        if db.get_setting("export_write_file", "0") == "1":
+            try:
+                export_note(db, item_id, kind, _output_root(db, root))
+            except Exception:  # noqa: BLE001 - 写盘失败不影响浏览器下载
+                log.get_logger().exception("同时写入输出目录失败")
+        headers = {
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"
+        }
+        return Response(
+            note["content"],
+            media_type="text/markdown; charset=utf-8",
+            headers=headers,
+        )
+
+    @app.post("/api/notes/download-zip")
+    def download_zip(request: ZipRequest, db: Db = Depends(get_db)) -> Response:
+        buffer = io.BytesIO()
+        used: set[str] = set()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for entry in request.items:
+                item = db.get_item(entry.item_id)
+                note = db.get_note(entry.item_id, entry.kind)
+                if item is None or note is None:
+                    continue
+                name = build_filename(item)
+                if name in used:
+                    stem = name[:-3]
+                    name = f"{stem}-{len(used)}.md"
+                used.add(name)
+                archive.writestr(name, note["content"])
+        if not used:
+            raise HTTPException(status_code=404, detail="没有可导出的笔记")
+        headers = {
+            "Content-Disposition": "attachment; filename*=UTF-8''InfoSort-notes.zip"
+        }
+        return Response(
+            buffer.getvalue(), media_type="application/zip", headers=headers
+        )
 
     @app.get("/api/ai/settings")
     def get_ai_settings(db: Db = Depends(get_db)) -> dict:

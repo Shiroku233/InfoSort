@@ -66,6 +66,7 @@ export interface RunResult {
 export interface Settings {
   output_dir: string;
   t1_enabled: boolean;
+  export_write_file?: boolean;
   t1_model?: string;
   ollama_url?: string;
   policy: Record<string, unknown>;

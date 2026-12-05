@@ -13,19 +13,19 @@ import type {
   TaskInfo,
 } from "./api";
 
-type Tab = "import" | "library" | "run" | "settings";
+type Tab = "import" | "library" | "run";
 
 const STYLE_LABEL: Record<Style, string> = {
-  brief: "brief · 150–300 字",
-  standard: "standard · 500–1,200 字",
-  digest: "digest · 小批量汇总",
+  brief: "简明 · 约 300–800 字",
+  standard: "标准 · 完整提纲",
+  digest: "汇总 · 多条合并",
 };
 
 const STATUS_LABEL: Record<string, string> = {
-  ready: "有文本",
+  ready: "有文字",
   needs_text: "缺字幕",
   needs_review: "待核对",
-  summarized: "已生成",
+  summarized: "已导出",
   archived: "已归档",
 };
 
@@ -61,6 +61,7 @@ export default function App() {
   const [notePreview, setNotePreview] = useState<{ title: string; markdown: string } | null>(null);
   const [aiSettings, setAiSettings] = useState<AISettings | null>(null);
   const [aiForm, setAiForm] = useState({ base_url: "", model: "", api_key: "", max_tokens: 0 });
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const selectedIds = useMemo(() => Array.from(selected), [selected]);
   const selectedKey = useMemo(() => [...selectedIds].sort().join(","), [selectedIds]);
@@ -176,7 +177,7 @@ export default function App() {
       }
       notify(
         "ok",
-        `导入完成：新增 ${data.created} 条，缺少字幕 ${data.needs_text} 条，已自动排队补字幕`,
+        `导入完成：新增 ${data.created} 条，缺少文字 ${data.needs_text} 条，已自动排队转写`,
       );
       setPreview(null);
       await refreshItemsAfterImport();
@@ -208,7 +209,7 @@ export default function App() {
     for (const task of Object.values(tasks)) {
       if (task.status === "running" || notified.current.has(task.id)) continue;
       notified.current.add(task.id);
-      const label = task.kind === "asr" ? "字幕" : task.kind === "frames" ? "关键画面" : "API 润色";
+      const label = task.kind === "asr" ? "文字" : task.kind === "frames" ? "关键画面" : "AI 精修";
       if (task.status === "done") {
         notify("ok", `${label}完成：${task.title || task.item_id.slice(-8)}`);
         void refreshItems();
@@ -259,7 +260,7 @@ export default function App() {
       setRawResults(data.items);
       setRunErrors(data.errors);
       await Promise.all(data.items.map((entry) => refreshNotes(entry.item_id)));
-      notify("ok", `RAW 完成：${data.items.length} 条`);
+      notify("ok", `初稿完成：${data.items.length} 条`);
       await Promise.all([refreshItems(), refreshStats()]);
     } catch (error) {
       if (error instanceof api.ApiError) {
@@ -282,17 +283,62 @@ export default function App() {
       const task = await api.processNote(itemId);
       setTasks((current) => ({ ...current, [task.id]: task }));
       setItemTask((current) => ({ ...current, [itemId]: task.id }));
-      notify("info", "已提交外部 API 润色，完成后会提示…");
     } catch (error) {
       showError(error);
     }
   }
 
-  async function handleExport(itemId: string, kind: "raw" | "processed") {
+  async function saveDownload(response: Response) {
+    if (!response.ok) {
+      let detail = `下载失败（${response.status}）`;
+      try {
+        const data = (await response.json()) as { detail?: string };
+        if (data.detail) detail = data.detail;
+      } catch {
+        // 保留默认错误
+      }
+      throw new Error(detail);
+    }
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const match = disposition.match(/filename\*=UTF-8''([^;]+)/);
+    const filename = match ? decodeURIComponent(match[1]) : "InfoSort.md";
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function downloadNote(itemId: string, kind: "raw" | "processed") {
     try {
-      const result = await api.exportNote(itemId, kind);
-      notify("ok", `已导出 ${kind}：${result.path}`);
-      await refreshItems();
+      await saveDownload(
+        await fetch(`/api/notes/${itemId}/download?kind=${kind}`),
+      );
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  async function downloadZip(kind: "raw" | "processed") {
+    const items = rawResults
+      .filter((entry) => notes[entry.item_id]?.[kind])
+      .map((entry) => ({ item_id: entry.item_id, kind }));
+    if (items.length === 0) {
+      notify("info", "没有可导出的笔记");
+      return;
+    }
+    try {
+      await saveDownload(
+        await fetch("/api/notes/download-zip", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items }),
+        }),
+      );
     } catch (error) {
       showError(error);
     }
@@ -326,13 +372,17 @@ export default function App() {
         kind === "asr" ? await api.startAsr(item.id) : await api.startFrames(item.id, 4);
       setTasks((current) => ({ ...current, [task.id]: task }));
       setItemTask((current) => ({ ...current, [item.id]: task.id }));
-      notify("info", kind === "asr" ? `开始给《${item.title}》补字幕（后台）…` : `开始给《${item.title}》抽关键画面（后台）…`);
+      notify("info", kind === "asr" ? `开始给《${item.title}》补文字（后台）…` : `开始给《${item.title}》抽关键画面（后台）…`);
     } catch (error) {
       showError(error);
     }
   }
 
-  async function handleSaveSettings(payload: { output_dir?: string; t1_enabled?: boolean }) {
+  async function handleSaveSettings(payload: {
+    output_dir?: string;
+    t1_enabled?: boolean;
+    export_write_file?: boolean;
+  }) {
     try {
       const updated = await api.saveSettings(payload);
       setSettings(updated);
@@ -375,9 +425,9 @@ export default function App() {
         </div>
         <div className="badges">
           <span className="badge">条目 <strong>{stats?.total ?? health?.items ?? 0}</strong></span>
-          <span className="badge">有文本 <strong>{stats?.by_status?.ready ?? 0}</strong></span>
-          <span className="badge">缺字幕 <strong>{stats?.by_status?.needs_text ?? 0}</strong></span>
-          <span className={`badge ${t1 ? "accent" : ""}`}>T1 {t1 ? "开" : "关"}</span>
+          <span className="badge">有文字 <strong>{stats?.by_status?.ready ?? 0}</strong></span>
+          <span className="badge">缺文字 <strong>{stats?.by_status?.needs_text ?? 0}</strong></span>
+          <span className={`badge ${t1 ? "accent" : ""}`}>本地模型 {t1 ? "开" : "关"}</span>
           <span className={`badge ${aiSettings?.has_key ? "accent" : ""}`}>
             AI {aiSettings?.has_key ? "已配" : "未配"}
           </span>
@@ -390,7 +440,6 @@ export default function App() {
             ["import", "导入"],
             ["library", "库"],
             ["run", `运行${selected.size ? ` · ${selected.size}` : ""}`],
-            ["settings", "设置"],
           ] as [Tab, string][]
         ).map(([key, label]) => (
           <button key={key} className={tab === key ? "tab active" : "tab"} onClick={() => setTab(key)}>
@@ -398,6 +447,14 @@ export default function App() {
           </button>
         ))}
       </nav>
+
+      <div className="session-note">
+        初稿 / 精修稿仅本次运行有效，请及时导出；服务停止后缓存会清空。
+      </div>
+
+      <button className="settings-fab" onClick={() => setSettingsOpen(true)} title="设置" aria-label="打开设置">
+        ⚙
+      </button>
 
       {message && (
         <div className={`banner ${message.kind}`} onClick={() => setMessage(null)}>
@@ -408,26 +465,48 @@ export default function App() {
       <main>
         {tab === "import" && (
           <section className="card">
-            <h2>导入导出文件</h2>
+            <h2>导入已有内容</h2>
             <p className="hint">
-              支持 BiliShelf JSON/CSV（含收藏夹）、yt-dlp 文件夹（info.json + vtt/srt）、MarkDownload/通用 Markdown。
-              只读文件，不采集、不登录。路径示例：<code>E:\Exports\bilibili</code> 或{" "}
-              <code>E:\Exports\collection.json</code>。
+              选择你**已经导出到本机**的文件或文件夹；只读取，不登录、不采集。
+              导入后会自动给缺文字的条目排队转写。
             </p>
-            <p className="hint">
-              导入后会自动给「缺字幕」条目排队补字幕（后台任务）；失败或超 90 分钟的条目会保持缺字幕状态。
-            </p>
-            <div className="chips">
+            <div className="import-cards">
               {[
-                "E:\\Exports\\bilibili",
-                "E:\\Exports\\collection.json",
-                "E:\\DevTools\\Projects\\InfoSort\\.demo\\real",
-              ].map((example) => (
-                <button key={example} className="chip" onClick={() => setImportPath(example)}>
-                  {example}
+                {
+                  title: "B 站收藏夹",
+                  tag: "BiliShelf · JSON / CSV",
+                  desc: "用 BiliShelf 浏览器扩展导出收藏夹，收藏夹名会一起带入。",
+                  example: "E:\\DevTools\\Projects\\InfoSort\\.demo\\real",
+                },
+                {
+                  title: "yt-dlp 下载目录",
+                  tag: "info.json + 字幕",
+                  desc: "视频下载工具 yt-dlp 保存的文件夹，里面有 info.json 和 vtt/srt 字幕。",
+                  example: "E:\\Exports\\yt-dlp",
+                },
+                {
+                  title: "网页 Markdown",
+                  tag: "MarkDownload / .md",
+                  desc: "用 MarkDownload 等工具保存的网页正文，直接是 .md 文件。",
+                  example: "E:\\Exports\\markdown",
+                },
+              ].map((card) => (
+                <button
+                  key={card.title}
+                  className="import-card"
+                  onClick={() => setImportPath(card.example)}
+                >
+                  <span className="import-tag">{card.tag}</span>
+                  <strong>{card.title}</strong>
+                  <span className="import-desc">{card.desc}</span>
+                  <code>{card.example}</code>
                 </button>
               ))}
             </div>
+            <p className="hint">
+              点卡片填入示例路径，也可以直接粘贴自己的路径或文件位置。
+              超过 90 分钟的视频、抓不到字幕的条目会保持「缺文字」。
+            </p>
             <div className="row">
               <input
                 className="grow"
@@ -510,7 +589,7 @@ export default function App() {
                 <option value="">全部状态</option>
                 <option value="ready">有文本</option>
                 <option value="needs_text">缺字幕</option>
-                <option value="summarized">已生成</option>
+                <option value="summarized">已导出</option>
               </select>
             </div>
 
@@ -563,8 +642,8 @@ export default function App() {
                     ? ""
                     : busy
                       ? activeTask.kind === "asr"
-                        ? "补字幕中…"
-                        : "抽画面中…"
+                        ? "转写中…"
+                        : "截取中…"
                       : activeTask.status === "done"
                         ? activeTask.kind === "asr"
                           ? "字幕已补"
@@ -596,14 +675,14 @@ export default function App() {
                           onClick={() => void handleMaterial("asr", item)}
                           title={tooLong ? "超过 90 分钟，按边界不处理" : "下载音频并本地转写（需要 yt-dlp 与 faster-whisper）"}
                         >
-                          {item.status === "needs_text" ? "补字幕" : "已有字幕"}
+                          {item.status === "needs_text" ? "补文字" : "已有文字"}
                         </button>
                         <button
                           disabled={busy || !item.url || item.frames > 0 || tooLong}
                           onClick={() => void handleMaterial("frames", item)}
                           title={tooLong ? "超过 90 分钟，按边界不处理" : "无需字幕：下载低清视频抽 4 张关键画面；生成时插入原文段落"}
                         >
-                          {item.frames > 0 ? `已抽 ${item.frames} 张` : "抽画面"}
+                          {item.frames > 0 ? `已截 ${item.frames} 张` : "截取画面"}
                         </button>
                         {taskText && (
                           <span
@@ -659,17 +738,17 @@ export default function App() {
                   checked={useT1}
                   onChange={(event) => setUseT1(event.target.checked)}
                 />
-                用 T1 本地模型（不可用自动降级 T0）
+                使用本地模型（不可用自动降级为抽取式）
               </label>
               <span className="spacer" />
               <button className="primary" onClick={() => void handleGenerateRaw()} disabled={running || selected.size === 0}>
                 {running && <span className="spinner" />}
-                {running ? "生成中…" : "生成 RAW"}
+                {running ? "生成中…" : "生成初稿"}
               </button>
             </div>
 
             <p className="hint">
-              RAW = 本地提纲/笔记，生成后可直接预览；配置外部 AI 后可逐条润色为 processed，最后再选择导出哪一份。
+              初稿 = 本地生成的提纲/笔记，可直接预览；配置 AI 接口后可逐条精修成精修稿，最后选择下载哪一份。
             </p>
 
             <div className="plan">
@@ -682,7 +761,7 @@ export default function App() {
                 <div className="warn-line">
                   ! 有{" "}
                   {items.filter((item) => selected.has(item.id) && item.status === "needs_text").length}{" "}
-                  条缺字幕：建议先回「库」补字幕（导入后会自动排队），否则只能按简介生成
+                  条缺字幕：建议先回「库」补文字（导入后会自动排队），否则只能按简介生成
                 </div>
               )}
               {plan && (
@@ -706,38 +785,26 @@ export default function App() {
             {rawResults.length > 0 && (
               <div className="result">
                 <div className="row">
-                  <h3>已生成 {rawResults.length} 份 RAW</h3>
+                  <h3>已生成 {rawResults.length} 份初稿</h3>
                   <span className="spacer" />
-                  <button
-                    onClick={() =>
-                      rawResults.forEach((entry) => void handleExport(entry.item_id, "raw"))
-                    }
-                  >
-                    全部导出 RAW
-                  </button>
-                  <button
-                    onClick={() =>
-                      rawResults.forEach((entry) => {
-                        if (notes[entry.item_id]?.processed) {
-                          void handleExport(entry.item_id, "processed");
-                        }
-                      })
-                    }
-                  >
-                    全部导出 processed
-                  </button>
+                  <button onClick={() => void downloadZip("raw")}>全部下载初稿</button>
+                  <button onClick={() => void downloadZip("processed")}>全部下载精修稿</button>
                 </div>
                 <ul className="note-list">
                   {rawResults.map((entry) => {
                     const entryNotes = notes[entry.item_id] ?? {};
+                    const entryTask = itemTask[entry.item_id]
+                      ? tasks[itemTask[entry.item_id]]
+                      : undefined;
+                    const busy = entryTask?.status === "running";
                     return (
                       <li key={entry.item_id} className="note-card">
                         <div className="note-meta">
                           <strong>{entry.title}</strong>
                           <span>
-                            {entry.engine}
+                            {entry.engine === "T1" ? "本地模型" : "抽取式"}
                             {entry.model && entry.model !== "none" ? ` · ${entry.model}` : ""}
-                            {entry.t1_fallback ? " · T1 降级" : ""}
+                            {entry.t1_fallback ? " · 已降级" : ""}
                             {entry.frames ? ` · 画面 ${entry.frames}` : ""}
                           </span>
                         </div>
@@ -746,31 +813,52 @@ export default function App() {
                             disabled={!entryNotes.raw}
                             onClick={() => showPreview(entry.item_id, "raw")}
                           >
-                            预览 RAW
+                            预览初稿
                           </button>
                           <button
                             disabled={!entryNotes.raw}
-                            onClick={() => void handleExport(entry.item_id, "raw")}
+                            onClick={() => void downloadNote(entry.item_id, "raw")}
                           >
-                            导出 RAW
+                            下载初稿
                           </button>
                           {entryNotes.processed ? (
                             <>
                               <button onClick={() => showPreview(entry.item_id, "processed")}>
-                                预览 processed
+                                预览精修稿
                               </button>
                               <button
-                                onClick={() => void handleExport(entry.item_id, "processed")}
+                                onClick={() => void downloadNote(entry.item_id, "processed")}
                               >
-                                导出 processed
+                                下载精修稿
                               </button>
                             </>
                           ) : aiSettings?.has_key ? (
-                            <button onClick={() => void handleProcess(entry.item_id)}>
-                              调用 API 润色
+                            <button
+                              disabled={busy}
+                              onClick={() => void handleProcess(entry.item_id)}
+                            >
+                              {busy ? "精修中…" : "AI 精修"}
                             </button>
                           ) : (
-                            <span className="hint">未配置外部 AI</span>
+                            <span className="hint">未配置 AI 接口</span>
+                          )}
+                          {entryTask && (
+                            <span
+                              className={
+                                busy
+                                  ? "note-task running"
+                                  : entryTask.status === "error"
+                                    ? "note-task error"
+                                    : "note-task"
+                              }
+                              title={entryTask.message}
+                            >
+                              {busy
+                                ? "精修中…"
+                                : entryTask.status === "error"
+                                  ? "精修失败"
+                                  : "精修完成"}
+                            </span>
                           )}
                         </div>
                       </li>
@@ -782,102 +870,137 @@ export default function App() {
           </section>
         )}
 
-        {tab === "settings" && settings && (
-          <section className="card">
-            <h2>设置</h2>
-            <label className="field block">
-              输出目录（绝对路径）
-              <div className="row">
-                <input
-                  className="grow"
-                  defaultValue={settings.output_dir}
-                  onBlur={(event) => void handleSaveSettings({ output_dir: event.target.value })}
-                />
+        {settingsOpen && settings && (
+          <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
+            <div
+              className="modal settings-modal"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="modal-head">
+                <h3>设置</h3>
+                <div className="row">
+                  <button onClick={() => setSettingsOpen(false)} aria-label="关闭设置">
+                    ×
+                  </button>
+                </div>
               </div>
-            </label>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={settings.t1_enabled}
-                onChange={(event) => void handleSaveSettings({ t1_enabled: event.target.checked })}
-              />
-              启用 T1（本地 Ollama：{settings.t1_model ?? "qwen2.5:7b"}；不可用自动降级 T0）
-            </label>
+              <div className="settings-body">
+                <div className="settings-section">
+                  <h3>输出与下载</h3>
+                  <label className="field block">
+                    输出目录（勾选“同时保存”时写入）
+                    <input
+                      defaultValue={settings.output_dir}
+                      onBlur={(event) =>
+                        void handleSaveSettings({ output_dir: event.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="checkbox">
+                    <input
+                      type="checkbox"
+                      checked={settings.export_write_file ?? false}
+                      onChange={(event) =>
+                        void handleSaveSettings({
+                          export_write_file: event.target.checked,
+                        })
+                      }
+                    />
+                    下载时同时保存到这个目录（默认只走浏览器下载）
+                  </label>
+                </div>
+                <div className="settings-section">
+                  <h3>本地模型</h3>
+                  <label className="checkbox">
+                    <input
+                      type="checkbox"
+                      checked={settings.t1_enabled}
+                      onChange={(event) =>
+                        void handleSaveSettings({ t1_enabled: event.target.checked })
+                      }
+                    />
+                    Ollama：{settings.t1_model ?? "qwen2.5:7b"}（不可用时自动降级为抽取式）
+                  </label>
+                </div>
 
-            <div className="ai-settings">
-              <h3>外部 AI（可选，OpenAI 兼容接口）</h3>
-              <p className="hint">
-                填任意兼容 <code>/chat/completions</code> 的服务（DeepSeek / OpenAI / Moonshot / 本地 vLLM）。
-                只有点「调用 API 润色」时才会发送，RAW 与 processed 都缓存在本地。
-              </p>
-              <label className="field block">
-                Base URL
-                <input
-                  value={aiForm.base_url}
-                  placeholder="https://api.deepseek.com/v1"
-                  onChange={(event) => setAiForm({ ...aiForm, base_url: event.target.value })}
-                />
-              </label>
-              <label className="field block">
-                模型名
-                <input
-                  value={aiForm.model}
-                  placeholder="deepseek-chat"
-                  onChange={(event) => setAiForm({ ...aiForm, model: event.target.value })}
-                />
-              </label>
-              <label className="field block">
-                最大输出 tokens（0 = 不设限，交给服务商默认；推理模型建议 8000+）
-                <input
-                  type="number"
-                  min={0}
-                  max={32000}
-                  value={aiForm.max_tokens}
-                  onChange={(event) =>
-                    setAiForm({ ...aiForm, max_tokens: Number(event.target.value) || 0 })
-                  }
-                />
-              </label>
-              <label className="field block">
-                API Key（本地保存；留空表示不修改）
-                <input
-                  type="password"
-                  value={aiForm.api_key}
-                  placeholder={aiSettings?.has_key ? "已配置，留空保持不变" : "sk-…"}
-                  onChange={(event) => setAiForm({ ...aiForm, api_key: event.target.value })}
-                />
-              </label>
-              <div className="row">
-                <button
-                  className="primary"
-                  onClick={() =>
-                    void handleSaveAI({
-                      base_url: aiForm.base_url,
-                      model: aiForm.model,
-                      max_tokens: aiForm.max_tokens,
-                      api_key: aiForm.api_key || undefined,
-                    })
-                  }
-                >
-                  保存外部 AI 设置
-                </button>
-                <span className="hint">
-                  {aiSettings?.has_key ? "Key 已配置" : "Key 未配置"}
-                  {aiSettings?.key_from_env ? "（来自环境变量）" : ""}
-                </span>
+                <div className="settings-section">
+                  <h3>AI 接口（可选，OpenAI 兼容）</h3>
+                  <p className="hint">
+                    填任意兼容 <code>/chat/completions</code> 的服务（DeepSeek / OpenAI / Moonshot / 本地 vLLM）。
+                    只有点「AI 精修」时才会发送，初稿与精修稿都缓存在本次运行中。
+                  </p>
+                  <label className="field block">
+                    Base URL
+                    <input
+                      value={aiForm.base_url}
+                      placeholder="https://api.deepseek.com/v1"
+                      onChange={(event) => setAiForm({ ...aiForm, base_url: event.target.value })}
+                    />
+                  </label>
+                  <label className="field block">
+                    模型名
+                    <input
+                      value={aiForm.model}
+                      placeholder="deepseek-chat"
+                      onChange={(event) => setAiForm({ ...aiForm, model: event.target.value })}
+                    />
+                  </label>
+                  <label className="field block">
+                    最大输出 tokens（0 = 不设限，交给服务商默认；推理模型建议 8000+）
+                    <input
+                      type="number"
+                      min={0}
+                      max={32000}
+                      value={aiForm.max_tokens}
+                      onChange={(event) =>
+                        setAiForm({ ...aiForm, max_tokens: Number(event.target.value) || 0 })
+                      }
+                    />
+                  </label>
+                  <label className="field block">
+                    API Key（本地保存；留空表示不修改）
+                    <input
+                      type="password"
+                      value={aiForm.api_key}
+                      placeholder={aiSettings?.has_key ? "已配置，留空保持不变" : "sk-…"}
+                      onChange={(event) => setAiForm({ ...aiForm, api_key: event.target.value })}
+                    />
+                  </label>
+                  <div className="row">
+                    <button
+                      className="primary"
+                      onClick={() =>
+                        void handleSaveAI({
+                          base_url: aiForm.base_url,
+                          model: aiForm.model,
+                          max_tokens: aiForm.max_tokens,
+                          api_key: aiForm.api_key || undefined,
+                        })
+                      }
+                    >
+                      保存 AI 接口设置
+                    </button>
+                    <span className="hint">
+                      {aiSettings?.has_key ? "Key 已配置" : "Key 未配置"}
+                      {aiSettings?.key_from_env ? "（来自环境变量）" : ""}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="settings-section">
+                  <h3>限制</h3>
+                  <ul className="limit-list">
+                    <li>单次 ≤20 条、总时长 ≤120 分钟、单条 ≤90 分钟（超过不处理，网课请按 P 导入）</li>
+                    <li>单条正文 ≤24,000 字；每日运行 ≤10 次；本地模型 ≤40 次/运行</li>
+                    <li>下载不覆盖本地文件；会话缓存停止服务后清空</li>
+                  </ul>
+                </div>
+                <p className="hint">
+                  数据目录：{health?.data_root ?? "—"}（版本 {health?.version ?? "—"}）
+                </p>
               </div>
             </div>
-            <div className="limits">
-              <h3>硬限制</h3>
-              <ul>
-                <li>单次 ≤20 条、总时长 ≤120 分钟、单条 ≤90 分钟（超过不处理，网课请按 P 导入）</li>
-                <li>单条正文 ≤24,000 字，分块 ≤6；超长截断提示</li>
-                <li>daily 运行 ≤10 次；T1 ≤40 次/运行</li>
-                <li>输出不覆盖：同名写 .new.md</li>
-              </ul>
-            </div>
-            <p className="hint">数据目录：{health?.data_root ?? "—"}（版本 {health?.version ?? "—"}）</p>
-          </section>
+          </div>
         )}
       </main>
 

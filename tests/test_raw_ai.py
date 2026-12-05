@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from infosort import external_ai
 from infosort.api import create_app
+from infosort.db import Db
 
 
 def _client(work_dir: Path) -> TestClient:
@@ -40,6 +41,40 @@ def test_raw_notes_export(work_dir: Path, bili_json: Path) -> None:
     )
     assert exported.status_code == 200
     assert Path(exported.json()["path"]).exists()
+
+
+def test_session_cache_purged_on_startup(work_dir: Path, bili_json: Path) -> None:
+    data_dir = work_dir / "data"
+    db = Db(data_dir / "infosort.db")
+    db.save_note("fake-item", "raw", "# stale", {})
+    db.close()
+    with TestClient(create_app(data_dir)) as client:
+        client.get("/api/health")  # 触发 startup
+    db = Db(data_dir / "infosort.db")
+    try:
+        assert db.get_note("fake-item", "raw") is None
+    finally:
+        db.close()
+
+
+def test_download_note_and_zip(work_dir: Path, bili_json: Path) -> None:
+    client = _client(work_dir)
+    assert client.post("/api/import", json={"path": str(bili_json)}).status_code == 200
+    item = _ready_item(client)
+    client.post(
+        "/api/raw", json={"item_ids": [item["id"]], "style": "standard", "t1": False}
+    )
+    single = client.get(f"/api/notes/{item['id']}/download?kind=raw")
+    assert single.status_code == 200
+    assert "attachment" in single.headers["content-disposition"]
+    assert single.text.startswith("---")
+
+    archive = client.post(
+        "/api/notes/download-zip",
+        json={"items": [{"item_id": item["id"], "kind": "raw"}]},
+    )
+    assert archive.status_code == 200
+    assert archive.content[:2] == b"PK"
 
 
 def test_ai_settings_roundtrip(work_dir: Path) -> None:
