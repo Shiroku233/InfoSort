@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import bili_shelf, generic_json, markdown_importer, ytdlp, zhihu_html
+from . import bili_shelf, generic_json, local_video, markdown_importer, ytdlp, zhihu_html
 from .base import ImportResult
 
 JSON_SUFFIX = ".json"
@@ -24,7 +24,11 @@ def load(path: str | Path) -> ImportResult:
 def _load_dir(folder: Path) -> ImportResult:
     merged = ImportResult(source_tool="mixed")
     handled = 0
-    if any(folder.rglob("*.info.json")):
+    video_files = [
+        f for f in folder.rglob("*") if f.is_file() and f.suffix.lower() in local_video.VIDEO_SUFFIXES
+    ]
+    has_ytdlp = any(folder.rglob("*.info.json"))
+    if has_ytdlp:
         merged.merge(ytdlp.load(folder))
         handled += 1
     markdown_files = list(folder.rglob("*.md"))
@@ -34,6 +38,8 @@ def _load_dir(folder: Path) -> ImportResult:
     for json_file in sorted(folder.rglob("*.json")):
         if json_file.name.endswith(".info.json"):
             continue
+        if any(video.stem == json_file.stem for video in video_files):
+            continue  # 视频 sidecar，交给 local_video
         merged.merge(_load_json(json_file))
         handled += 1
     for csv_file in sorted(folder.rglob("*.csv")):
@@ -44,8 +50,11 @@ def _load_dir(folder: Path) -> ImportResult:
         for html_file in sorted(html_files):
             merged.merge(zhihu_html.load(html_file))
         handled += 1
+    if video_files and not has_ytdlp:
+        merged.merge(local_video.load(folder))
+        handled += 1
     if not handled:
-        merged.warnings.append(f"{folder}: 没有可识别的 .json/.csv/.md/.html/.info.json")
+        merged.warnings.append(f"{folder}: 没有可识别的 .json/.csv/.md/.html/.info.json/视频")
     return merged
 
 
@@ -61,6 +70,8 @@ def _load_file(p: Path) -> ImportResult:
         return markdown_importer.load(p)
     if suffix in {".html", ".htm"}:
         return zhihu_html.load(p)
+    if suffix.lower() in local_video.VIDEO_SUFFIXES:
+        return local_video.load(p)
     return ImportResult(warnings=[f"不支持的格式：{p.name}"])
 
 

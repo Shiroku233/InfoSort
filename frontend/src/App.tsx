@@ -86,6 +86,7 @@ export default function App() {
   const [aiSettings, setAiSettings] = useState<AISettings | null>(null);
   const [aiForm, setAiForm] = useState({ base_url: "", model: "", api_key: "", max_tokens: 0 });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tools, setTools] = useState<api.ToolsStatus | null>(null);
 
   const selectedIds = useMemo(() => Array.from(selected), [selected]);
   const selectedKey = useMemo(() => [...selectedIds].sort().join(","), [selectedIds]);
@@ -97,6 +98,13 @@ export default function App() {
   const readerNote = reader ? notes[reader.itemId]?.[reader.kind] : undefined;
   const readerKey = reader ? `${reader.itemId}:${reader.kind}` : "";
   const chooserNotes = chooser ? (notes[chooser.itemId] ?? {}) : {};
+  const toolRows = tools
+    ? [
+        { key: "yt_dlp", label: "yt-dlp", data: tools.yt_dlp },
+        { key: "ffmpeg", label: "ffmpeg", data: tools.ffmpeg },
+        { key: "ffprobe", label: "ffprobe", data: tools.ffprobe },
+      ]
+    : [];
 
   const notify = useCallback((kind: "info" | "error" | "ok", text: string) => {
     setMessage({ kind, text });
@@ -287,6 +295,12 @@ export default function App() {
   useEffect(() => {
     if (settings) setUseT1(settings.t1_enabled);
   }, [settings]);
+
+  useEffect(() => {
+    if (settingsOpen) {
+      api.getTools().then(setTools).catch(() => undefined);
+    }
+  }, [settingsOpen]);
 
   useEffect(() => {
     if (aiSettings) {
@@ -1157,6 +1171,50 @@ export default function App() {
                     />
                     Ollama：{settings.t1_model ?? "qwen2.5:7b"}（不可用时自动降级为抽取式）
                   </label>
+                </div>
+
+                <div className="settings-section">
+                  <h3>外部工具（补文字 / 截取画面需要）</h3>
+                  <p className="hint">
+                    InfoSort 不打包这些工具；只检测本机是否可用。装好后重启 InfoSort。
+                  </p>
+                  {toolRows.length === 0 ? (
+                    <p className="hint">检测中…</p>
+                  ) : (
+                    <div className="tool-list">
+                      {toolRows.map((row) => (
+                        <div key={row.key} className="tool-row">
+                          <span className={`tool-status ${row.data.found ? "ok" : "missing"}`}>
+                            {row.data.found ? "✓" : "✗"}
+                          </span>
+                          <strong>{row.label}</strong>
+                          <span className="tool-version" title={row.data.path}>
+                            {row.data.found
+                              ? row.data.version || row.data.path
+                              : "未找到"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="row">
+                    <button
+                      onClick={() => {
+                        void api.getTools().then(setTools);
+                      }}
+                    >
+                      重新检测
+                    </button>
+                  </div>
+                  {tools && (
+                    <pre className="tool-hint">
+                      {tools.hints.yt_dlp}
+                      {"\n"}
+                      {tools.hints.ffmpeg}
+                      {"\n"}
+                      {tools.hints.restart}
+                    </pre>
+                  )}
                 </div>
 
                 <div className="settings-section">

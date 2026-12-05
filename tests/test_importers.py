@@ -197,6 +197,34 @@ def test_zhihu_html_article(work_dir: Path) -> None:
     assert item.content_type == "article"
 
 
+def test_local_video_folder(work_dir: Path) -> None:
+    folder = work_dir / "douyin"
+    folder.mkdir()
+    video = folder / "735123456789.mp4"
+    video.write_bytes(b"fake video")
+    (folder / "735123456789.json").write_text(
+        json.dumps(
+            {
+                "aweme_id": "735123456789",
+                "desc": "抖音测试标题",
+                "share_url": "https://www.douyin.com/video/735123456789",
+                "author": {"nickname": "测试作者"},
+                "duration": 12000,
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    result = importers.load(folder)
+    assert len(result.items) == 1
+    item = result.items[0]
+    assert item.platform == "douyin"
+    assert item.title == "抖音测试标题"
+    assert item.author == "测试作者"
+    assert item.duration_sec == 12
+    assert item.media_path.endswith("735123456789.mp4")
+
+
 def test_generic_json_contract(work_dir: Path) -> None:
     path = work_dir / "generic.json"
     path.write_text(

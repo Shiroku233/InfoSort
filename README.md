@@ -25,6 +25,15 @@ InfoSort 本身不采集内容。你需要先用浏览器插件 / 下载工具�
 
 > 用 Edge 也可以，但需要允许安装 Chrome 商店的扩展；装好后在 InfoSort 里仍建议用 Chrome 打开。
 
+**InfoSort 不打包 yt-dlp / ffmpeg**。补文字、截取画面需要它们，设置页会检测并给出安装命令：
+
+```powershell
+winget install yt-dlp.yt-dlp
+winget install Gyan.FFmpeg
+```
+
+装完重启 InfoSort，再打开设置页点“重新检测”。只用 BiliShelf/MarkDownload 导入和生成初稿，不需要这两个工具。
+
 ### 0.2 导出 B 站收藏夹（BiliShelf）
 
 1. 在 Chrome 里登录 B 站，打开你的收藏夹页面；
@@ -86,9 +95,18 @@ B 站多 P 视频建议带 `?p=N` 的链接分别下载，InfoSort 会按 P 建�
 
 **抖音：**
 
-- 没有官方批量导出。可用开源下载器（如 DouyinDownloader）或 yt-dlp 配合你自己的登录 cookie，下载到本地文件夹；
-- 只处理**你自己账号、自己可见**的内容；不批量传播、不商用；
-- 目前 InfoSort 认 `info.json` 目录；只有 mp4 的目录需要适配器（可把样例目录发给作者）。
+- 没有官方批量导出。推荐开源工具 **DouyinDownloader**（CornerLittleDust，支持喜欢/收藏/收藏夹，Windows 有现成包）；
+- 把视频下载到固定目录，例如：
+
+```
+E:\Exports\douyin\
+  7351234567890123456\
+    video.mp4
+    video.json
+```
+
+- InfoSort 现在支持这种「mp4 + 同名 JSON」目录：自动读取标题、作者、分享链接、时长，直接用本地 mp4 转写/抽帧，**不需要再让 yt-dlp 下载一遍**；
+- 只处理**你自己账号、自己可见**的内容；不批量传播、不商用。
 
 **小红书：**
 

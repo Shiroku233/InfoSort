@@ -113,7 +113,7 @@ def transcribe_item(
     if not asr.available():
         raise RuntimeError("faster-whisper 未安装：uv sync --extra asr")
     db = Db(db_path(root))
-    audio: Path | None = None
+    temp_audio: Path | None = None
     try:
         item = db.get_item(item_id)
         if item is None:
@@ -124,14 +124,21 @@ def transcribe_item(
         description = ""
         if existing and existing["kind"] in {"description", "article"}:
             description = existing["text"][:500]
-        audio = _media_dir(root) / f"{item_id[-8:].lower()}.m4a"
-        if not audio.exists():
-            result = subprocess.run(
-                [find_ytdlp(), "-f", "bestaudio", "--no-playlist", "-o", str(audio), item["url"]],
-                check=False,
-            )
-            if result.returncode != 0 or not audio.exists():
-                raise RuntimeError("音频下载失败（可能需要登录或视频失效）")
+        local = db.get_media_path(item_id)
+        if local and Path(local).is_file():
+            audio = Path(local)
+        else:
+            if not item["url"]:
+                raise RuntimeError("条目既没有视频地址，也没有本地文件")
+            temp_audio = _media_dir(root) / f"{item_id[-8:].lower()}.m4a"
+            if not temp_audio.exists():
+                result = subprocess.run(
+                    [find_ytdlp(), "-f", "bestaudio", "--no-playlist", "-o", str(temp_audio), item["url"]],
+                    check=False,
+                )
+                if result.returncode != 0 or not temp_audio.exists():
+                    raise RuntimeError("音频下载失败（可能需要登录或视频失效）")
+            audio = temp_audio
         prompt = asr.build_initial_prompt(item["title"], description)
         _ensure_duration(item["duration_sec"] or _probe_duration(audio))
         segments = asr.transcribe(
@@ -149,8 +156,8 @@ def transcribe_item(
         return {"item_id": item_id, "segments": len(segments), "chars": len(text)}
     finally:
         db.close()
-        if audio is not None:
-            audio.unlink(missing_ok=True)
+        if temp_audio is not None:
+            temp_audio.unlink(missing_ok=True)
 
 
 def extract_frames(
@@ -163,6 +170,7 @@ def extract_frames(
     """低清下载视频 → 在字幕时间点抽帧 → 写到 output/assets/<短id>/。"""
     db = Db(db_path(root))
     video: Path | None = None
+    local_video = False
     try:
         item = db.get_item(item_id)
         if item is None:
@@ -171,39 +179,44 @@ def extract_frames(
         stored = db.get_setting("output_dir")
         out_root = Path(stored) if stored else output_dir(root)
         duration = item["duration_sec"] or 0
+        local = db.get_media_path(item_id)
+        local_video = bool(local and Path(local).is_file())
+        video = Path(local) if local_video else None
     finally:
         db.close()
 
-    if not item["url"]:
-        raise RuntimeError("条目没有视频地址，无法抽画面")
+    if not local_video and not item["url"]:
+        raise RuntimeError("条目没有视频地址，也没有本地文件")
 
     sid = item_id[-8:].lower()
     assets = out_root / "assets" / sid
     assets.mkdir(parents=True, exist_ok=True)
-    video = _media_dir(root) / f"{sid}.mp4"
-    if not video.exists():
-        result = subprocess.run(
-            [
-                find_ytdlp(),
-                "-f",
-                "bv*[height<=480]+ba/b[height<=480]/bv*+ba/b",
-                "--merge-output-format",
-                "mp4",
-                "--no-playlist",
-                "-o",
-                str(video),
-                item["url"],
-            ],
-            check=False,
-        )
-        if result.returncode != 0 or not video.exists():
-            raise RuntimeError("视频下载失败（可能需要登录或视频失效）")
+    if video is None:
+        video = _media_dir(root) / f"{sid}.mp4"
+        if not video.exists():
+            result = subprocess.run(
+                [
+                    find_ytdlp(),
+                    "-f",
+                    "bv*[height<=480]+ba/b[height<=480]/bv*+ba/b",
+                    "--merge-output-format",
+                    "mp4",
+                    "--no-playlist",
+                    "-o",
+                    str(video),
+                    item["url"],
+                ],
+                check=False,
+            )
+            if result.returncode != 0 or not video.exists():
+                raise RuntimeError("视频下载失败（可能需要登录或视频失效）")
     if not duration:
         duration = _probe_duration(video)
     _ensure_duration(duration)
     timestamps = frame_timestamps(segments, duration, count)
     if not timestamps:
-        video.unlink(missing_ok=True)
+        if not local_video:
+            video.unlink(missing_ok=True)
         raise RuntimeError("读不出视频时长，无法抽画面")
     ffmpeg = find_ffmpeg()
     written = 0
@@ -218,6 +231,6 @@ def extract_frames(
         )
         if target.exists():
             written += 1
-    if not keep_video:
+    if not keep_video and not local_video:
         video.unlink(missing_ok=True)
     return {"item_id": item_id, "frames": written, "dir": str(assets)}

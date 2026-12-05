@@ -116,6 +116,19 @@ export interface AISettings {
   key_from_env: boolean;
 }
 
+export interface ToolStatus {
+  found: boolean;
+  path: string;
+  version: string;
+}
+
+export interface ToolsStatus {
+  yt_dlp: ToolStatus;
+  ffmpeg: ToolStatus;
+  ffprobe: ToolStatus;
+  hints: Record<string, string>;
+}
+
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
@@ -318,6 +331,10 @@ export function exportNote(itemId: string, kind: "raw" | "processed") {
 
 export function getAISettings() {
   return request<AISettings>("/api/ai/settings");
+}
+
+export function getTools() {
+  return request<ToolsStatus>("/api/tools");
 }
 
 export function saveAISettings(payload: {

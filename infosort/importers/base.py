@@ -25,6 +25,7 @@ class ImportedItem:
     segments: list[Segment] = field(default_factory=list)
     kind: str = ""
     source_tool: str = ""
+    media_path: str = ""
 
     def with_content(self, content: str, content_type: str, lang: str | None = None) -> ImportedItem:
         self.content = content

@@ -74,6 +74,12 @@ CREATE TABLE IF NOT EXISTS segments (
     PRIMARY KEY (item_id, seq)
 );
 
+CREATE TABLE IF NOT EXISTS media_files (
+    item_id TEXT PRIMARY KEY,
+    path TEXT NOT NULL,
+    kind TEXT
+);
+
 CREATE TABLE IF NOT EXISTS notes (
     item_id TEXT NOT NULL,
     kind TEXT NOT NULL,
@@ -449,6 +455,20 @@ class Db:
             "INSERT OR REPLACE INTO settings(key, value) VALUES (?,?)", (key, value)
         )
         self.conn.commit()
+
+    # -- 本地媒体（抖音/小红书下载器产物）--------------------------------
+    def set_media_path(self, item_id: str, path: str, kind: str = "video") -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO media_files(item_id, path, kind) VALUES (?,?,?)",
+            (item_id, path, kind),
+        )
+        self.conn.commit()
+
+    def get_media_path(self, item_id: str) -> str | None:
+        row = self.conn.execute(
+            "SELECT path FROM media_files WHERE item_id=?", (item_id,)
+        ).fetchone()
+        return row["path"] if row else None
 
     # -- 笔记缓存（RAW / processed）---------------------------------------
     def save_note(self, item_id: str, kind: str, content: str, meta: dict | None = None) -> None:

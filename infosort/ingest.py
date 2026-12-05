@@ -45,6 +45,8 @@ def ingest(db: Db, result: ImportResult, path: str | Path) -> IngestStats:
         if collection_id and imported.collection not in stats.collections:
             stats.collections.append(imported.collection or "")
         item_id, created = db.upsert_item(item)
+        if imported.media_path:
+            db.set_media_path(item_id, imported.media_path)
         if not created:
             stats.skipped += 1
             if _upgrade_content(db, item_id, imported, item["title"]):

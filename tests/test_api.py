@@ -98,6 +98,12 @@ def test_settings_roundtrip(work_dir: Path) -> None:
     assert updated.json()["t1_enabled"] is True
 
 
+def test_tools_endpoint(work_dir: Path) -> None:
+    body = _client(work_dir).get("/api/tools").json()
+    assert set(body) >= {"yt_dlp", "ffmpeg", "ffprobe", "hints"}
+    assert "found" in body["yt_dlp"]
+
+
 def test_import_selected_subset(work_dir: Path, bili_json: Path) -> None:
     client = _client(work_dir)
     preview = client.post("/api/import/preview", json={"path": str(bili_json)}).json()
