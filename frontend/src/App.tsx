@@ -60,7 +60,7 @@ export default function App() {
   const [notes, setNotes] = useState<Record<string, api.NotesResponse["notes"]>>({});
   const [notePreview, setNotePreview] = useState<{ title: string; markdown: string } | null>(null);
   const [aiSettings, setAiSettings] = useState<AISettings | null>(null);
-  const [aiForm, setAiForm] = useState({ base_url: "", model: "", api_key: "" });
+  const [aiForm, setAiForm] = useState({ base_url: "", model: "", api_key: "", max_tokens: 6000 });
 
   const selectedIds = useMemo(() => Array.from(selected), [selected]);
   const selectedKey = useMemo(() => [...selectedIds].sort().join(","), [selectedIds]);
@@ -220,7 +220,12 @@ export default function App() {
 
   useEffect(() => {
     if (aiSettings) {
-      setAiForm({ base_url: aiSettings.base_url, model: aiSettings.model, api_key: "" });
+      setAiForm({
+        base_url: aiSettings.base_url,
+        model: aiSettings.model,
+        api_key: "",
+        max_tokens: aiSettings.max_tokens ?? 6000,
+      });
     }
   }, [aiSettings]);
 
@@ -295,7 +300,12 @@ export default function App() {
     setNotePreview({ title: `${title} · ${kind}`, markdown });
   }
 
-  async function handleSaveAI(payload: { base_url: string; model: string; api_key?: string }) {
+  async function handleSaveAI(payload: {
+    base_url: string;
+    model: string;
+    api_key?: string;
+    max_tokens?: number;
+  }) {
     try {
       setAiSettings(await api.saveAISettings(payload));
       notify("ok", "外部 AI 设置已保存");
@@ -782,6 +792,18 @@ export default function App() {
                 />
               </label>
               <label className="field block">
+                最大输出 tokens（推理模型建议 8000+）
+                <input
+                  type="number"
+                  min={512}
+                  max={32000}
+                  value={aiForm.max_tokens}
+                  onChange={(event) =>
+                    setAiForm({ ...aiForm, max_tokens: Number(event.target.value) || 6000 })
+                  }
+                />
+              </label>
+              <label className="field block">
                 API Key（本地保存；留空表示不修改）
                 <input
                   type="password"
@@ -797,6 +819,7 @@ export default function App() {
                     void handleSaveAI({
                       base_url: aiForm.base_url,
                       model: aiForm.model,
+                      max_tokens: aiForm.max_tokens,
                       api_key: aiForm.api_key || undefined,
                     })
                   }

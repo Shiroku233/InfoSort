@@ -401,6 +401,7 @@ def process_note(
         model=cfg["model"],
         key=external_ai.api_key(db),
         timeout=timeout,
+        max_tokens=cfg["max_tokens"],
     )
     meta = {
         "model": cfg["model"],

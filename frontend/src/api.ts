@@ -108,6 +108,7 @@ export interface RawItemMeta {
 export interface AISettings {
   base_url: string;
   model: string;
+  max_tokens: number;
   has_key: boolean;
   key_from_env: boolean;
 }
@@ -286,6 +287,7 @@ export function saveAISettings(payload: {
   base_url: string;
   model: string;
   api_key?: string;
+  max_tokens?: number;
 }) {
   return request<AISettings>("/api/ai/settings", {
     method: "PUT",

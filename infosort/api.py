@@ -74,6 +74,7 @@ class AISettingsRequest(BaseModel):
     base_url: str = ""
     model: str = ""
     api_key: str | None = None
+    max_tokens: int | None = Field(default=None, ge=512, le=32000)
 
 
 def create_app(data_dir: str | Path | None = None) -> FastAPI:
@@ -514,6 +515,8 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="base_url 必须以 http(s):// 开头")
         db.set_setting("ai_base_url", base_url)
         db.set_setting("ai_model", request.model.strip())
+        if request.max_tokens is not None:
+            db.set_setting("ai_max_tokens", str(request.max_tokens))
         if request.api_key is not None:
             db.set_setting("ai_api_key", request.api_key.strip())
         return get_ai_settings(db)
