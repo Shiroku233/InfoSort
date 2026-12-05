@@ -129,6 +129,22 @@ export interface ToolsStatus {
   hints: Record<string, string>;
 }
 
+export interface SetupItem {
+  key: string;
+  label: string;
+  required: boolean;
+  ok: boolean;
+  detail: string;
+  guide: string;
+}
+
+export interface SetupStatus {
+  items: SetupItem[];
+  missing: number;
+  core_ready: boolean;
+  note: string;
+}
+
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
@@ -335,6 +351,10 @@ export function getAISettings() {
 
 export function getTools() {
   return request<ToolsStatus>("/api/tools");
+}
+
+export function getSetup() {
+  return request<SetupStatus>("/api/setup");
 }
 
 export function saveAISettings(payload: {

@@ -87,6 +87,8 @@ export default function App() {
   const [aiForm, setAiForm] = useState({ base_url: "", model: "", api_key: "", max_tokens: 0 });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tools, setTools] = useState<api.ToolsStatus | null>(null);
+  const [setup, setSetup] = useState<api.SetupStatus | null>(null);
+  const [setupOpen, setSetupOpen] = useState(false);
 
   const selectedIds = useMemo(() => Array.from(selected), [selected]);
   const selectedKey = useMemo(() => [...selectedIds].sort().join(","), [selectedIds]);
@@ -154,6 +156,7 @@ export default function App() {
     api.health().then(setHealth).catch(showError);
     api.getSettings().then(setSettings).catch(showError);
     api.getAISettings().then(setAiSettings).catch(() => undefined);
+    api.getSetup().then(setSetup).catch(() => undefined);
     void refreshStats();
   }, [showError, refreshStats]);
 
@@ -576,6 +579,15 @@ export default function App() {
       <div className="session-note">
         初稿 / 精修稿仅本次运行有效，请及时导出；服务停止后缓存会清空。
       </div>
+
+      {setup && setup.missing > 0 && (
+        <div className="setup-banner">
+          <span>
+            准备检查：{setup.missing} 项可选工具未就绪（不影响导入和初稿）
+          </span>
+          <button onClick={() => setSetupOpen(true)}>查看准备清单</button>
+        </div>
+      )}
 
       <button className="settings-fab" onClick={() => setSettingsOpen(true)} title="设置" aria-label="打开设置">
         ⚙
@@ -1292,6 +1304,10 @@ export default function App() {
                 <p className="hint">
                   数据目录：{health?.data_root ?? "—"}（版本 {health?.version ?? "—"}）
                 </p>
+                <div className="row">
+                  <button onClick={() => setSetupOpen(true)}>准备检查</button>
+                  <span className="hint">查看还缺哪些可选工具，以及怎么装。</span>
+                </div>
               </div>
             </div>
           </div>
@@ -1481,6 +1497,51 @@ export default function App() {
                 <span className="hint">重新调用 AI，会覆盖当前精修稿</span>
               </div>
             )}
+          </div>
+        </div>
+      )}
+      {setupOpen && setup && (
+        <div className="modal-backdrop" onClick={() => setSetupOpen(false)}>
+          <div className="modal setup-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-head">
+              <h3>准备检查</h3>
+              <button onClick={() => setSetupOpen(false)} aria-label="关闭准备检查">
+                ×
+              </button>
+            </div>
+            <div className="setup-body">
+              <p className="hint">{setup.note}</p>
+              <div className="setup-list">
+                {setup.items.map((item) => (
+                  <div key={item.key} className="setup-item">
+                    <span className={`tool-status ${item.ok ? "ok" : "missing"}`}>
+                      {item.ok ? "✓" : "✗"}
+                    </span>
+                    <div className="setup-text">
+                      <strong>{item.label}</strong>
+                      <span>{item.detail}</span>
+                      {!item.ok && <code>{item.guide}</code>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="settings-section">
+                <h3>浏览器插件（导入来源）</h3>
+                <p className="hint">
+                  在 Chrome 应用商店搜索安装：<strong>BiliShelf</strong>（B 站收藏夹导出）、
+                  <strong>MarkDownload</strong>（知乎/网页保存 Markdown）。
+                </p>
+              </div>
+              <div className="row">
+                <button
+                  onClick={() => {
+                    void api.getSetup().then(setSetup);
+                  }}
+                >
+                  重新检测
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

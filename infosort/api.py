@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, external_ai, importers, log, media, tasks, tools_check
+from . import __version__, external_ai, importers, log, media, setup_check, tasks, tools_check
 from .config import Policy, data_root, db_path, frontend_dist, ollama_url, output_dir, t1_model
 from .db import Db
 from .ingest import ingest
@@ -710,6 +710,10 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     @app.get("/api/tools")
     def tools() -> dict:
         return tools_check.status()
+
+    @app.get("/api/setup")
+    def setup(db: Db = Depends(get_db)) -> dict:
+        return setup_check.status(db)
 
     @app.get("/api/ai/settings")
     def get_ai_settings(db: Db = Depends(get_db)) -> dict:

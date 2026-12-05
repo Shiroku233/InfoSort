@@ -901,6 +901,79 @@ td.check input {
   font-size: 12px;
 }
 
+.setup-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -8px 0 14px;
+  padding: 8px 12px;
+  border: 1px solid #cddcff;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-radius: 9px;
+  font-size: 12px;
+}
+
+.setup-banner button {
+  margin-left: auto;
+  padding: 4px 10px;
+  font-size: 12px;
+  background: #fff;
+}
+
+.setup-modal {
+  width: min(620px, 100%);
+}
+
+.setup-body {
+  padding: 18px 22px 22px;
+  overflow: auto;
+}
+
+.setup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.setup-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.setup-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.setup-text strong {
+  font-size: 13px;
+}
+
+.setup-text span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.setup-text code {
+  margin-top: 4px;
+  font-size: 11.5px;
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
 .settings-fab {
   position: fixed;
   right: 22px;

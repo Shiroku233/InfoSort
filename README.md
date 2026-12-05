@@ -3,6 +3,9 @@
 > 把已收藏的视频 / 文章，变成可编辑、可检索、可自学的 Markdown 笔记。
 >
 > 本地运行：不上传、不登录平台、不抓取；只处理你自己导出的文件。
+>
+> **最小前置**：Chrome + 两个浏览器插件；yt-dlp、ffmpeg、语音模型、Ollama、AI Key **全部可选**。
+> InfoSort 顶部和设置页有「准备检查」，会列出缺什么、怎么装。
 
 ---
 
@@ -33,6 +36,8 @@ winget install Gyan.FFmpeg
 ```
 
 装完重启 InfoSort，再打开设置页点“重新检测”。只用 BiliShelf/MarkDownload 导入和生成初稿，不需要这两个工具。
+
+设置页「准备检查」会同时检测：Chrome、yt-dlp、ffmpeg/ffprobe、语音转写模型、Ollama、AI 接口；缺哪项就给出命令或入口。
 
 ### 0.2 导出 B 站收藏夹（BiliShelf）
 
