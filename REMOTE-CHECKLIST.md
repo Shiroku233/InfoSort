@@ -11,7 +11,10 @@ Copy-Item -Recurse .git E:\Backups\InfoSort-git-backup
 
 （或 `git bundle create E:\Backups\InfoSort.bundle --all`）
 
-## 2. 用 git-filter-repo 删除历史中的 docs
+## 2. 用 git-filter-repo 删除历史中的 docs 与 .tools
+
+`.tools/` 里曾有 130MB+ 的下载缓存（`ms-file.json` 等），已从索引移除并加入 `.gitignore`，
+但历史提交里仍然存在。第一次 push 前必须一起清理。
 
 安装（任选）：
 
@@ -23,7 +26,7 @@ uv tool install git-filter-repo
 在仓库根目录执行：
 
 ```powershell
-git filter-repo --path docs --invert-paths
+git filter-repo --path docs --path .tools --invert-paths
 ```
 
 它会重写所有提交的哈希；之后检查：
