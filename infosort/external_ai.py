@@ -16,11 +16,11 @@ def api_key(db) -> str:
 
 
 def config(db) -> dict:
-    raw = db.get_setting("ai_max_tokens", "8000") or "8000"
+    raw = db.get_setting("ai_max_tokens", "0") or "0"
     try:
-        max_tokens = max(512, min(int(raw), 32000))
+        max_tokens = max(0, min(int(raw), 32000))
     except ValueError:
-        max_tokens = 8000
+        max_tokens = 0
     return {
         "base_url": db.get_setting("ai_base_url", ""),
         "model": db.get_setting("ai_model", ""),
@@ -61,7 +61,7 @@ def expand(
     model: str,
     key: str,
     timeout: float = 180.0,
-    max_tokens: int = 8000,
+    max_tokens: int = 0,
 ) -> str:
     if not base_url or not model or not key:
         raise ExternalAIError("外部 AI 未配置：需要 base_url、model 和 API Key")
@@ -77,7 +77,7 @@ def expand(
     ]
     parts: list[str] = []
     finish: str | None = None
-    for _ in range(3):
+    for _ in range(5):
         content, finish = _chat(url, messages, model, key, timeout, max_tokens)
         parts.append(content)
         if finish != "length":
@@ -107,9 +107,10 @@ def _chat(
         "model": model,
         "messages": messages,
         "temperature": 0.4,
-        "max_tokens": max_tokens,
         "stream": False,
     }
+    if max_tokens and max_tokens > 0:
+        payload["max_tokens"] = max_tokens
     try:
         response = httpx.post(
             url,

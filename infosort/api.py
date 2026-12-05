@@ -74,7 +74,7 @@ class AISettingsRequest(BaseModel):
     base_url: str = ""
     model: str = ""
     api_key: str | None = None
-    max_tokens: int | None = Field(default=None, ge=512, le=32000)
+    max_tokens: int | None = Field(default=None, ge=0, le=32000)
 
 
 def create_app(data_dir: str | Path | None = None) -> FastAPI:
