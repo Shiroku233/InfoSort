@@ -1030,6 +1030,151 @@ td.check input {
   color: var(--error);
 }
 
+.reader-modal {
+  width: min(1180px, 100%);
+  height: 88vh;
+  max-height: 88vh;
+}
+
+.reader-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  flex: 1;
+  min-height: 0;
+}
+
+.reader-content {
+  overflow: auto;
+  border-right: 1px solid var(--line);
+  cursor: text;
+}
+
+.chat-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface-soft);
+}
+
+.chat-messages {
+  flex: 1;
+  overflow: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chat-msg {
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.65;
+  max-width: 96%;
+  word-break: break-word;
+}
+
+.chat-msg.user {
+  align-self: flex-end;
+  background: var(--accent);
+  color: #fff;
+  white-space: pre-wrap;
+}
+
+.chat-msg.assistant {
+  background: #fff;
+  border: 1px solid var(--line);
+}
+
+.chat-markdown {
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink);
+}
+
+.chat-markdown h1,
+.chat-markdown h2,
+.chat-markdown h3 {
+  font-size: 14px;
+  margin: 8px 0 6px;
+  border: none;
+  padding: 0;
+}
+
+.chat-markdown ul {
+  padding-left: 18px;
+}
+
+.chat-quote {
+  margin: 8px 12px 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent);
+  background: #fff;
+  font-size: 12px;
+  line-height: 1.5;
+  max-height: 90px;
+  overflow: auto;
+  display: flex;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.chat-quote button {
+  border: none;
+  background: none;
+  margin-left: auto;
+  color: var(--muted);
+  padding: 0 4px;
+}
+
+.quote-btn {
+  margin: 8px 12px 0;
+  align-self: flex-start;
+  font-size: 12px;
+  border-color: var(--accent);
+  color: var(--accent);
+  background: #fff;
+}
+
+.chat-input {
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid var(--line);
+  background: #fff;
+  align-items: flex-end;
+}
+
+.chat-input textarea {
+  flex: 1;
+  min-height: 58px;
+  max-height: 120px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 13px;
+}
+
+@media (max-width: 900px) {
+  .reader-body {
+    grid-template-columns: 1fr;
+    overflow: auto;
+  }
+
+  .reader-content {
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    max-height: 45vh;
+  }
+
+  .chat-pane {
+    min-height: 45vh;
+  }
+}
+
 @media (max-width: 900px) {
   .import-cards {
     grid-template-columns: 1fr;

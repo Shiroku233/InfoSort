@@ -58,6 +58,48 @@ def _endpoint(base_url: str) -> str:
     return url
 
 
+def chat_with_config(
+    question: str,
+    note_markdown: str,
+    *,
+    base_url: str,
+    model: str,
+    key: str,
+    quote: str = "",
+    history: list[dict] | None = None,
+    timeout: float = 120.0,
+    max_tokens: int = 0,
+) -> str:
+    if not base_url or not model or not key:
+        raise ExternalAIError("AI 接口未配置：先在设置里填 base_url / model / Key")
+    system = (
+        "你是学习助教。只依据提供的笔记与原文回答，不要编造。"
+        "回答用中文，先给结论，再分点解释；涉及操作时写具体命令/步骤；"
+        "引用原文时保留 [mm:ss]；如果笔记没有说明，直接说“笔记未说明”，并建议回看的位置。"
+    )
+    context = [f"当前笔记：\n{note_markdown[:10000]}"]
+    if quote.strip():
+        context.append(f"用户选中的原文片段：\n{quote.strip()[:2000]}")
+    conversation = ""
+    for message in (history or [])[-12:]:
+        role = "用户" if message.get("role") == "user" else "助教"
+        conversation += f"\n{role}：{str(message.get('content', ''))[:2000]}"
+    user = (
+        "\n\n".join(context)
+        + (f"\n\n对话历史：{conversation}" if conversation else "")
+        + f"\n\n用户问题：{question[:2000]}"
+    )
+    content, _finish = _chat(
+        _endpoint(base_url),
+        [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        model,
+        key,
+        timeout,
+        max_tokens,
+    )
+    return content
+
+
 def expand(
     title: str,
     raw_markdown: str,

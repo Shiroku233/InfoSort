@@ -84,6 +84,18 @@ class ZipRequest(BaseModel):
     items: list[ZipItem] = Field(min_length=1)
 
 
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ChatRequest(BaseModel):
+    item_id: str
+    kind: Literal["raw", "processed"] = "processed"
+    messages: list[ChatMessage] = Field(default_factory=list, max_length=20)
+    quote: str = ""
+
+
 class AISettingsRequest(BaseModel):
     base_url: str = ""
     model: str = ""
@@ -502,6 +514,39 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
                 "updated_at": row["updated_at"],
             }
         return {"item_id": item_id, "notes": payload}
+
+    @app.post("/api/chat")
+    def chat(request: ChatRequest, db: Db = Depends(get_db)) -> dict:
+        item = db.get_item(request.item_id)
+        note = db.get_note(request.item_id, request.kind)
+        if item is None:
+            raise HTTPException(status_code=404, detail="条目不存在")
+        if note is None:
+            raise HTTPException(status_code=404, detail="还没有可追问的笔记")
+        if not external_ai.configured(db):
+            raise HTTPException(status_code=400, detail="AI 接口未配置：先在设置里填 base_url / model / Key")
+        messages = [{"role": message.role, "content": message.content} for message in request.messages]
+        question = next(
+            (message["content"] for message in reversed(messages) if message["role"] == "user"),
+            "",
+        )
+        if not question.strip():
+            raise HTTPException(status_code=400, detail="问题不能为空")
+        cfg = external_ai.config(db)
+        try:
+            answer = external_ai.chat_with_config(
+                question,
+                note["content"],
+                base_url=cfg["base_url"],
+                model=cfg["model"],
+                key=external_ai.api_key(db),
+                quote=request.quote,
+                history=[m for m in messages if m["content"] != question][-12:],
+                max_tokens=cfg["max_tokens"],
+            )
+        except external_ai.ExternalAIError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return {"answer": answer, "model": cfg["model"]}
 
     @app.post("/api/notes/{item_id}/process")
     def start_process(

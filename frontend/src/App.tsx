@@ -59,6 +59,16 @@ export default function App() {
   const [rawResults, setRawResults] = useState<api.RawItemMeta[]>([]);
   const [notes, setNotes] = useState<Record<string, api.NotesResponse["notes"]>>({});
   const [notePreview, setNotePreview] = useState<{ title: string; markdown: string } | null>(null);
+  const [reader, setReader] = useState<{
+    itemId: string;
+    kind: "raw" | "processed";
+    title: string;
+  } | null>(null);
+  const [chatLog, setChatLog] = useState<Record<string, api.ChatMessage[]>>({});
+  const [chatQuote, setChatQuote] = useState("");
+  const [selectionText, setSelectionText] = useState("");
+  const [chatInput, setChatInput] = useState("");
+  const [chatBusy, setChatBusy] = useState(false);
   const [aiSettings, setAiSettings] = useState<AISettings | null>(null);
   const [aiForm, setAiForm] = useState({ base_url: "", model: "", api_key: "", max_tokens: 0 });
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -70,6 +80,8 @@ export default function App() {
     [items, selected],
   );
   const t1 = settings?.t1_enabled ?? false;
+  const readerNote = reader ? notes[reader.itemId]?.[reader.kind] : undefined;
+  const readerKey = reader ? `${reader.itemId}:${reader.kind}` : "";
 
   const notify = useCallback((kind: "info" | "error" | "ok", text: string) => {
     setMessage({ kind, text });
@@ -347,9 +359,43 @@ export default function App() {
   function showPreview(itemId: string, kind: "raw" | "processed") {
     const note = notes[itemId]?.[kind];
     if (!note) return;
-    const markdown = note.content.replace(/\]\(\.\.\/assets\//g, "](/api/files/assets/");
     const title = rawResults.find((entry) => entry.item_id === itemId)?.title ?? itemId.slice(-8);
-    setNotePreview({ title: `${title} · ${kind}`, markdown });
+    setNotePreview({ title: `${title} · ${kind === "raw" ? "初稿" : "精修稿"}`, markdown: note.content });
+  }
+
+  function openReader(itemId: string, kind: "raw" | "processed", title: string) {
+    if (!notes[itemId]?.[kind]) return;
+    setReader({ itemId, kind, title });
+    setChatQuote("");
+    setSelectionText("");
+    setChatInput("");
+  }
+
+  async function sendChat() {
+    if (!reader || !chatInput.trim()) return;
+    const question = chatInput.trim();
+    const key = `${reader.itemId}:${reader.kind}`;
+    const history = [...(chatLog[key] ?? []), { role: "user" as const, content: question }];
+    setChatLog((current) => ({ ...current, [key]: history }));
+    setChatInput("");
+    setChatBusy(true);
+    try {
+      const result = await api.chat({
+        item_id: reader.itemId,
+        kind: reader.kind,
+        messages: history,
+        quote: chatQuote,
+      });
+      setChatLog((current) => ({
+        ...current,
+        [key]: [...history, { role: "assistant", content: result.answer }],
+      }));
+      setChatQuote("");
+    } catch (error) {
+      showError(error);
+    } finally {
+      setChatBusy(false);
+    }
   }
 
   async function handleSaveAI(payload: {
@@ -816,6 +862,17 @@ export default function App() {
                             预览初稿
                           </button>
                           <button
+                            onClick={() =>
+                              openReader(
+                                entry.item_id,
+                                entryNotes.processed ? "processed" : "raw",
+                                entry.title,
+                              )
+                            }
+                          >
+                            阅读/追问
+                          </button>
+                          <button
                             disabled={!entryNotes.raw}
                             onClick={() => void downloadNote(entry.item_id, "raw")}
                           >
@@ -1028,15 +1085,110 @@ export default function App() {
             </div>
             <div
               className="markdown-body"
-              dangerouslySetInnerHTML={{
-                __html: DOMPurify.sanitize(marked.parse(notePreview.markdown) as string),
-              }}
+              dangerouslySetInnerHTML={{ __html: mdToHtml(notePreview.markdown) }}
             />
+          </div>
+        </div>
+      )}
+      {reader && readerNote && (
+        <div className="modal-backdrop" onClick={() => setReader(null)}>
+          <div className="modal reader-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-head">
+              <h3>{reader.title} · 追问</h3>
+              <div className="row">
+                <button onClick={() => setReader(null)} aria-label="关闭阅读">
+                  ×
+                </button>
+              </div>
+            </div>
+            <div className="reader-body">
+              <div
+                className="reader-content markdown-body"
+                onMouseUp={() => {
+                  const text = window.getSelection()?.toString().trim() ?? "";
+                  if (text) setSelectionText(text.slice(0, 2000));
+                }}
+                dangerouslySetInnerHTML={{ __html: mdToHtml(readerNote.content) }}
+              />
+              <aside className="chat-pane">
+                <div className="chat-messages">
+                  {(chatLog[readerKey] ?? []).length === 0 && (
+                    <p className="hint">
+                      选中左侧文字可以引用；提问只基于这篇笔记，对话不会保存到下次运行。
+                    </p>
+                  )}
+                  {(chatLog[readerKey] ?? []).map((message, index) => (
+                    <div key={index} className={`chat-msg ${message.role}`}>
+                      {message.role === "assistant" ? (
+                        <div
+                          className="markdown-body chat-markdown"
+                          dangerouslySetInnerHTML={{ __html: mdToHtml(message.content) }}
+                        />
+                      ) : (
+                        message.content
+                      )}
+                    </div>
+                  ))}
+                  {chatBusy && (
+                    <div className="chat-msg assistant">
+                      <span className="hint">思考中…</span>
+                    </div>
+                  )}
+                </div>
+                {chatQuote ? (
+                  <div className="chat-quote">
+                    <span>{chatQuote}</span>
+                    <button onClick={() => setChatQuote("")} aria-label="取消引用">
+                      ×
+                    </button>
+                  </div>
+                ) : (
+                  selectionText && (
+                    <button
+                      className="quote-btn"
+                      onClick={() => {
+                        setChatQuote(selectionText);
+                        setSelectionText("");
+                      }}
+                    >
+                      引用选中内容
+                    </button>
+                  )
+                )}
+                <div className="chat-input">
+                  <textarea
+                    value={chatInput}
+                    placeholder={
+                      aiSettings?.has_key ? "针对这篇笔记提问…（Enter 发送）" : "先在设置里配置 AI 接口"
+                    }
+                    onChange={(event) => setChatInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.shiftKey) {
+                        event.preventDefault();
+                        void sendChat();
+                      }
+                    }}
+                  />
+                  <button
+                    className="primary"
+                    disabled={chatBusy || !chatInput.trim() || !aiSettings?.has_key}
+                    onClick={() => void sendChat()}
+                  >
+                    {chatBusy ? "回答中…" : "发送"}
+                  </button>
+                </div>
+              </aside>
+            </div>
           </div>
         </div>
       )}
     </div>
   );
+}
+
+function mdToHtml(markdown: string): string {
+  const normalized = markdown.replace(/\]\(\.\.\/assets\//g, "](/api/files/assets/");
+  return DOMPurify.sanitize(marked.parse(normalized) as string);
 }
 
 function formatDuration(seconds: number | null | undefined): string {

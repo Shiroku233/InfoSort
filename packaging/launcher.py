@@ -3,16 +3,35 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import subprocess
 import sys
 import threading
 import time
 import urllib.request
 import webbrowser
+from pathlib import Path
 
 from infosort.cli import main
 
 URL = "http://127.0.0.1:8765"
+
+CHROME_PATHS = (
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+)
+
+
+def _find_chrome() -> str | None:
+    for path in CHROME_PATHS:
+        if Path(path).exists():
+            return path
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        candidate = Path(local) / "Google" / "Chrome" / "Application" / "chrome.exe"
+        if candidate.exists():
+            return str(candidate)
+    return None
 
 
 def _is_admin() -> bool:
@@ -23,9 +42,12 @@ def _is_admin() -> bool:
 
 
 def _open(url: str) -> None:
-    """以管理员运行时，避免用提权浏览器打开（会触发 Edge 的权限提示）。"""
+    """优先 Chrome（插件在那边）；没有 Chrome 再走系统默认浏览器。"""
+    chrome = _find_chrome()
     try:
-        if _is_admin():
+        if chrome:
+            subprocess.Popen([chrome, url])
+        elif _is_admin():
             subprocess.Popen(["explorer.exe", url])
         else:
             webbrowser.open(url)

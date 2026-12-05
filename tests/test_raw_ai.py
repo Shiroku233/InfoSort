@@ -77,6 +77,40 @@ def test_download_note_and_zip(work_dir: Path, bili_json: Path) -> None:
     assert archive.content[:2] == b"PK"
 
 
+def test_chat_answers_with_note(work_dir: Path, bili_json: Path, monkeypatch) -> None:
+    captured: dict = {}
+
+    def fake_chat(question, note_markdown, **kwargs):  # type: ignore[no-untyped-def]
+        captured["question"] = question
+        captured["note"] = note_markdown
+        return "这是答案"
+
+    monkeypatch.setattr(external_ai, "chat_with_config", fake_chat)
+    client = _client(work_dir)
+    assert client.post("/api/import", json={"path": str(bili_json)}).status_code == 200
+    item = _ready_item(client)
+    client.post(
+        "/api/raw", json={"item_ids": [item["id"]], "style": "standard", "t1": False}
+    )
+    client.put(
+        "/api/ai/settings",
+        json={"base_url": "https://example.com/v1", "model": "m", "api_key": "k"},
+    )
+    response = client.post(
+        "/api/chat",
+        json={
+            "item_id": item["id"],
+            "kind": "raw",
+            "messages": [{"role": "user", "content": "这段在讲什么？"}],
+            "quote": "收藏不是仓库",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["answer"] == "这是答案"
+    assert captured["question"] == "这段在讲什么？"
+    assert "收藏不是仓库" in captured["note"]
+
+
 def test_ai_settings_roundtrip(work_dir: Path) -> None:
     client = _client(work_dir)
     initial = client.get("/api/ai/settings").json()

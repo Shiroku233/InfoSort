@@ -114,6 +114,11 @@ export interface AISettings {
   key_from_env: boolean;
 }
 
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
 export interface Stats {
   total: number;
   by_status: Record<string, number>;
@@ -292,6 +297,18 @@ export function saveAISettings(payload: {
 }) {
   return request<AISettings>("/api/ai/settings", {
     method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function chat(payload: {
+  item_id: string;
+  kind: "raw" | "processed";
+  messages: ChatMessage[];
+  quote: string;
+}) {
+  return request<{ answer: string; model: string }>("/api/chat", {
+    method: "POST",
     body: JSON.stringify(payload),
   });
 }
