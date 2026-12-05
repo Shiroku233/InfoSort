@@ -35,6 +35,11 @@ class ImportPreviewRequest(BaseModel):
     path: str
 
 
+class ImportRequest(BaseModel):
+    path: str
+    selected: list[int] | None = None
+
+
 class EstimateRequest(BaseModel):
     item_ids: list[str] = Field(min_length=1)
     style: StyleName = "standard"
@@ -295,6 +300,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=f"解析失败：{exc}") from exc
         items = [
             {
+                "index": index,
                 "platform": item.platform,
                 "title": item.title,
                 "url": item.url,
@@ -305,7 +311,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
                 "chars": len(item.content),
                 "segments": len(item.segments),
             }
-            for item in result.items[:100]
+            for index, item in enumerate(result.items[:1000])
         ]
         return {
             "path": str(path),
@@ -317,13 +323,22 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         }
 
     @app.post("/api/import")
-    def run_import(request: ImportPreviewRequest, db: Db = Depends(get_db)) -> dict:
+    def run_import(request: ImportRequest, db: Db = Depends(get_db)) -> dict:
         path = Path(request.path)
         if not path.exists():
             raise HTTPException(status_code=400, detail=f"路径不存在：{request.path}")
         try:
             result = importers.load(path)
+            if request.selected is not None:
+                wanted = set(request.selected)
+                result.items = [
+                    item for index, item in enumerate(result.items) if index in wanted
+                ]
+                if not result.items:
+                    raise HTTPException(status_code=400, detail="没有选中任何条目")
             stats = ingest(db, result, path)
+        except HTTPException:
+            raise
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"导入失败：{exc}") from exc
         # 默认行为：导入后自动给缺字幕条目排 ASR 任务（后台）

@@ -98,6 +98,20 @@ def test_settings_roundtrip(work_dir: Path) -> None:
     assert updated.json()["t1_enabled"] is True
 
 
+def test_import_selected_subset(work_dir: Path, bili_json: Path) -> None:
+    client = _client(work_dir)
+    preview = client.post("/api/import/preview", json={"path": str(bili_json)}).json()
+    items = preview["items"]
+    assert items and "index" in items[0]
+    selected = [items[0]["index"]]
+    response = client.post(
+        "/api/import", json={"path": str(bili_json), "selected": selected}
+    )
+    assert response.status_code == 200
+    assert response.json()["created"] == 1
+    assert len(client.get("/api/items").json()["items"]) == 1
+
+
 def test_missing_item_returns_404(work_dir: Path) -> None:
     client = _client(work_dir)
     assert client.get("/api/items/nope").status_code == 404

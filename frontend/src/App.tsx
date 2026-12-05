@@ -45,6 +45,7 @@ export default function App() {
 
   const [importPath, setImportPath] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [selectedPreview, setSelectedPreview] = useState<Set<number>>(new Set());
   const [importing, setImporting] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -179,9 +180,12 @@ export default function App() {
     }
     setImporting(true);
     setPreview(null);
+    setSelectedPreview(new Set());
     try {
-      setPreview(await api.previewImport(importPath.trim()));
-      notify("info", "预览完成，确认后才会写库");
+      const data = await api.previewImport(importPath.trim());
+      setPreview(data);
+      setSelectedPreview(new Set(data.items.map((item) => item.index)));
+      notify("info", "预览完成，勾选要导入的条目后再确认");
     } catch (error) {
       showError(error);
     } finally {
@@ -217,12 +221,19 @@ export default function App() {
 
   async function handleImport() {
     if (!importPath.trim()) return;
+    if (preview && selectedPreview.size === 0) {
+      notify("error", "至少勾选一条再导入");
+      return;
+    }
     setImporting(true);
     try {
       const refreshItemsAfterImport = async () => {
         await Promise.all([refreshItems(), refreshStats()]);
       };
-      const data = await api.importPath(importPath.trim());
+      const data = await api.importPath(
+        importPath.trim(),
+        preview ? Array.from(selectedPreview) : undefined,
+      );
       for (const task of data.asr_tasks ?? []) {
         setTasks((current) => ({ ...current, [task.id]: task }));
         setItemTask((current) => ({ ...current, [task.item_id]: task.id }));
@@ -676,15 +687,47 @@ export default function App() {
               <button onClick={handlePreview} disabled={importing}>
                 预览
               </button>
-              <button className="primary" onClick={handleImport} disabled={importing || !preview}>
-                确认导入
+              <button
+                className="primary"
+                onClick={handleImport}
+                disabled={importing || !preview || selectedPreview.size === 0}
+              >
+                确认导入{preview ? `（${selectedPreview.size}）` : ""}
               </button>
             </div>
             {preview && (
               <div className="preview">
-                <div className="preview-meta">
-                  来源 {preview.source_tool} · 文件 {preview.files} 个 · 条目 {preview.total} 条
+                <div className="preview-meta row">
+                  <span>
+                    来源 {preview.source_tool} · 文件 {preview.files} 个 · 条目 {preview.total} 条
+                  </span>
+                  <span className="spacer" />
+                  <label className="checkbox">
+                    <input
+                      type="checkbox"
+                      checked={
+                        preview.items.length > 0 &&
+                        preview.items.every((item) => selectedPreview.has(item.index))
+                      }
+                      onChange={(event) =>
+                        setSelectedPreview(
+                          event.target.checked
+                            ? new Set(preview.items.map((item) => item.index))
+                            : new Set(),
+                        )
+                      }
+                    />
+                    全选
+                  </label>
+                  <span>
+                    已选 {selectedPreview.size} / {preview.items.length}
+                  </span>
                 </div>
+                {preview.total > preview.items.length && (
+                  <p className="hint">
+                    只显示前 {preview.items.length} 条；可先导入这批，再重新预览剩余条目。
+                  </p>
+                )}
                 {preview.warnings.length > 0 && (
                   <ul className="warnings">
                     {preview.warnings.map((warning) => (
@@ -695,6 +738,7 @@ export default function App() {
                 <table>
                   <thead>
                     <tr>
+                      <th className="check" />
                       <th>平台</th>
                       <th>标题</th>
                       <th>时长</th>
@@ -702,8 +746,22 @@ export default function App() {
                     </tr>
                   </thead>
                   <tbody>
-                    {preview.items.slice(0, 10).map((item, index) => (
-                      <tr key={`${item.title}-${index}`}>
+                    {preview.items.map((item) => (
+                      <tr key={item.index}>
+                        <td className="check">
+                          <input
+                            type="checkbox"
+                            checked={selectedPreview.has(item.index)}
+                            onChange={() =>
+                              setSelectedPreview((current) => {
+                                const next = new Set(current);
+                                if (next.has(item.index)) next.delete(item.index);
+                                else next.add(item.index);
+                                return next;
+                              })
+                            }
+                          />
+                        </td>
                         <td>{item.platform}</td>
                         <td className="ellipsis">{item.title || "（无标题）"}</td>
                         <td>{formatDuration(item.duration_sec)}</td>

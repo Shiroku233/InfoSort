@@ -17,6 +17,7 @@ export interface Item {
 }
 
 export interface PreviewItem {
+  index: number;
   platform: string;
   title: string;
   url: string;
@@ -197,7 +198,7 @@ export function previewImport(path: string) {
   });
 }
 
-export function importPath(path: string) {
+export function importPath(path: string, selected?: number[]) {
   return request<{
     batch_id: string;
     total: number;
@@ -207,7 +208,7 @@ export function importPath(path: string) {
     needs_review: number;
     warnings: string[];
     asr_tasks: TaskInfo[];
-  }>("/api/import", { method: "POST", body: JSON.stringify({ path }) });
+  }>("/api/import", { method: "POST", body: JSON.stringify({ path, selected }) });
 }
 
 export function estimate(itemIds: string[], style: Style, t1: boolean) {

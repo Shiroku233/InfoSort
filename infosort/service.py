@@ -400,6 +400,8 @@ def process_note(
         base_url=cfg["base_url"],
         model=cfg["model"],
         key=external_ai.api_key(db),
+        platform=item["platform"] or "",
+        kind=item["kind"] or "",
         timeout=timeout,
         max_tokens=cfg["max_tokens"],
     )

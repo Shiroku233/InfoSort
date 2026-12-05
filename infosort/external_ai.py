@@ -8,11 +8,13 @@ from pathlib import Path
 import httpx
 
 _PROMPT_FILE = Path(__file__).resolve().parent / "prompts" / "refine.md"
+_ARTICLE_PROMPT_FILE = Path(__file__).resolve().parent / "prompts" / "refine-article.md"
 
 
-def _load_prompt() -> str:
+def _load_prompt(article: bool = False) -> str:
+    path = _ARTICLE_PROMPT_FILE if article else _PROMPT_FILE
     try:
-        return _PROMPT_FILE.read_text(encoding="utf-8").strip()
+        return path.read_text(encoding="utf-8").strip()
     except OSError:
         return _FALLBACK_PROMPT
 
@@ -108,11 +110,14 @@ def expand(
     base_url: str,
     model: str,
     key: str,
+    platform: str = "",
+    kind: str = "",
     timeout: float = 180.0,
     max_tokens: int = 0,
 ) -> str:
     if not base_url or not model or not key:
         raise ExternalAIError("外部 AI 未配置：需要 base_url、model 和 API Key")
+    article = kind in {"article", "web"} or platform in {"zhihu", "xhs"}
     url = _endpoint(base_url)
     user = (
         f"标题：{title}\n\n"
@@ -120,7 +125,7 @@ def expand(
         f"原文段落：\n{transcript[:12000]}"
     )
     messages: list[dict] = [
-        {"role": "system", "content": _load_prompt()},
+        {"role": "system", "content": _load_prompt(article)},
         {"role": "user", "content": user},
     ]
     parts: list[str] = []

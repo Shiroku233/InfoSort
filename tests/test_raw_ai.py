@@ -161,6 +161,13 @@ class _FakeResponse:
         }
 
 
+def test_prompt_switches_for_articles() -> None:
+    video = external_ai._load_prompt(article=False)
+    article = external_ai._load_prompt(article=True)
+    assert "自测" in video and "逐步讲解" in video
+    assert "论证链" in article and "可迁移" in article
+
+
 def test_external_ai_expand(monkeypatch) -> None:
     monkeypatch.setattr(external_ai.httpx, "post", lambda *a, **k: _FakeResponse())
     markdown = external_ai.expand(
