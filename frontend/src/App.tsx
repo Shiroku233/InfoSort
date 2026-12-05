@@ -58,7 +58,12 @@ export default function App() {
   const [useT1, setUseT1] = useState(true);
   const [rawResults, setRawResults] = useState<api.RawItemMeta[]>([]);
   const [notes, setNotes] = useState<Record<string, api.NotesResponse["notes"]>>({});
-  const [notePreview, setNotePreview] = useState<{ title: string; markdown: string } | null>(null);
+  const [notePreview, setNotePreview] = useState<{
+    itemId: string;
+    kind: "raw" | "processed";
+    title: string;
+    markdown: string;
+  } | null>(null);
   const [reader, setReader] = useState<{
     itemId: string;
     kind: "raw" | "processed";
@@ -360,15 +365,29 @@ export default function App() {
     const note = notes[itemId]?.[kind];
     if (!note) return;
     const title = rawResults.find((entry) => entry.item_id === itemId)?.title ?? itemId.slice(-8);
-    setNotePreview({ title: `${title} · ${kind === "raw" ? "初稿" : "精修稿"}`, markdown: note.content });
+    setNotePreview({
+      itemId,
+      kind,
+      title,
+      markdown: note.content,
+    });
   }
 
   function openReader(itemId: string, kind: "raw" | "processed", title: string) {
-    if (!notes[itemId]?.[kind]) return;
     setReader({ itemId, kind, title });
     setChatQuote("");
     setSelectionText("");
     setChatInput("");
+  }
+
+  async function openItemReader(item: Item) {
+    if (!item.notes || item.notes.length === 0) {
+      notify("info", "这条还没有初稿：先在「运行」页生成初稿，再回来追问");
+      return;
+    }
+    const kind = item.notes.includes("processed") ? "processed" : "raw";
+    await refreshNotes(item.id);
+    openReader(item.id, kind, item.title);
   }
 
   async function sendChat() {
@@ -717,6 +736,17 @@ export default function App() {
                       </td>
                       <td className="row-actions">
                         <button
+                          disabled={!item.notes || item.notes.length === 0}
+                          onClick={() => void openItemReader(item)}
+                          title={
+                            item.notes && item.notes.length > 0
+                              ? "打开笔记，右侧追问"
+                              : "先生成初稿，才能追问"
+                          }
+                        >
+                          阅读/追问
+                        </button>
+                        <button
                           disabled={busy || tooLong || item.status !== "needs_text"}
                           onClick={() => void handleMaterial("asr", item)}
                           title={tooLong ? "超过 90 分钟，按边界不处理" : "下载音频并本地转写（需要 yt-dlp 与 faster-whisper）"}
@@ -794,7 +824,7 @@ export default function App() {
             </div>
 
             <p className="hint">
-              初稿 = 本地生成的提纲/笔记，可直接预览；配置 AI 接口后可逐条精修成精修稿，最后选择下载哪一份。
+              RAW = 本地生成的提纲/笔记，可直接预览；配置 AI 接口后可逐条精修成精修稿，最后选择下载哪一份。生成后每条右侧有「阅读/追问」。
             </p>
 
             <div className="plan">
@@ -1069,8 +1099,19 @@ export default function App() {
         <div className="modal-backdrop" onClick={() => setNotePreview(null)}>
           <div className="modal" onClick={(event) => event.stopPropagation()}>
             <div className="modal-head">
-              <h3>{notePreview.title}</h3>
+              <h3>
+                {notePreview.title} · {notePreview.kind === "raw" ? "初稿" : "精修稿"}
+              </h3>
               <div className="row">
+                <button
+                  onClick={() => {
+                    const target = notePreview;
+                    setNotePreview(null);
+                    openReader(target.itemId, target.kind, target.title);
+                  }}
+                >
+                  阅读/追问
+                </button>
                 <button
                   onClick={() =>
                     void navigator.clipboard?.writeText(notePreview.markdown)

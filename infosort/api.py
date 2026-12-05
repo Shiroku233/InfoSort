@@ -231,6 +231,11 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             data["chars"] = text["char_count"] if text else 0
             data["duration_text"] = human_duration(row["duration_sec"])
             data["frames"] = _frames_count(out_root, row["id"])
+            data["notes"] = [
+                note["kind"] for note in db.conn.execute(
+                    "SELECT kind FROM notes WHERE item_id=?", (row["id"],)
+                ).fetchall()
+            ]
             items.append(data)
         return {"items": items, "count": len(items)}
 

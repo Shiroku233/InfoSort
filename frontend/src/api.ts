@@ -13,6 +13,7 @@ export interface Item {
   published_at: string | null;
   chars: number;
   frames: number;
+  notes?: string[];
 }
 
 export interface PreviewItem {
