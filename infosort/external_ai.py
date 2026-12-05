@@ -3,8 +3,18 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import httpx
+
+_PROMPT_FILE = Path(__file__).resolve().parent / "prompts" / "refine.md"
+
+
+def _load_prompt() -> str:
+    try:
+        return _PROMPT_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return _FALLBACK_PROMPT
 
 
 class ExternalAIError(Exception):
@@ -33,15 +43,11 @@ def configured(db) -> bool:
     return bool(db.get_setting("ai_base_url") and db.get_setting("ai_model") and api_key(db))
 
 
-SYSTEM_PROMPT = (
-    "你是资深技术编辑。下面是一条视频的本地提纲和原文（可能有语音识别错误）。"
-    "请重写成一份教学笔记，读者是零基础：\n"
-    "1) 先用 2-3 句说明这条视频解决什么问题；\n"
-    "2) 按主题讲解，每个主题补上：为什么、怎么做、一个具体例子、一个常见误区；\n"
-    "3) 保留原文中的命令、数字、术语，并修正明显 ASR 错误；\n"
-    "4) 关键处保留 [mm:ss] 时间戳；\n"
-    "5) 不要编造原文没有的事实；不确定的地方标注“原文未说明”。\n"
-    "只输出 Markdown 正文，不要输出 JSON 或解释。"
+_FALLBACK_PROMPT = (
+    "你是资深技术助教。请把下面的视频提纲和原文整理成一份可自学的教学笔记：\n"
+    "按主题讲解，每个主题写清定义、为什么、怎么做、具体例子、常见误区；\n"
+    "保留命令/数字/术语和 [mm:ss] 时间戳；修正明显 ASR 错词；\n"
+    "不要编造原文没有的内容，不确定的地方标 ⚠️ 待确认；只输出 Markdown。"
 )
 
 
@@ -72,7 +78,7 @@ def expand(
         f"原文段落：\n{transcript[:12000]}"
     )
     messages: list[dict] = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": _load_prompt()},
         {"role": "user", "content": user},
     ]
     parts: list[str] = []

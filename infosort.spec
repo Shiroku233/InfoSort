@@ -11,6 +11,7 @@ datas = []
 binaries = []
 for source, target in [
     (ROOT / "infosort" / "templates", "infosort/templates"),
+    (ROOT / "infosort" / "prompts", "infosort/prompts"),
     (ROOT / "frontend" / "dist", "frontend/dist"),
 ]:
     if source.exists():
