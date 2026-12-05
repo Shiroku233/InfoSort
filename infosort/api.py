@@ -475,12 +475,21 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="条目不存在")
         if not external_ai.configured(db):
             raise HTTPException(status_code=400, detail="外部 AI 未配置：先填 base_url / model / key")
+
+        def run_process() -> dict:
+            # 任务线程不能用请求作用域的 db（请求结束就会被关掉）
+            worker = Db(db_path(root))
+            try:
+                return process_note(
+                    worker, item_id, include_transcript=request.include_transcript
+                )
+            finally:
+                worker.close()
+
         return tasks.submit(
             "process",
             item_id,
-            lambda: process_note(
-                db, item_id, include_transcript=request.include_transcript
-            ),
+            run_process,
             title=item["title"] or "",
         )
 
