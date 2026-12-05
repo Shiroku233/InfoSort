@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -14,6 +15,9 @@ from pathlib import Path
 import pytest
 
 from infosort import config
+
+# 测试里禁止导入后自动跑 ASR（否则会真的调用 yt-dlp/网络）
+os.environ.setdefault("INFOSORT_AUTO_ASR", "0")
 
 BASE = Path(".test-tmp")
 

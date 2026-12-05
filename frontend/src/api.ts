@@ -73,13 +73,43 @@ export interface Settings {
 
 export interface TaskInfo {
   id: string;
-  kind: "asr" | "frames";
+  kind: "asr" | "frames" | "process";
   item_id: string;
   title: string;
   status: "running" | "done" | "error";
   message: string;
   result: unknown;
   created_at: string;
+}
+
+export interface NoteEntry {
+  content: string;
+  meta: Record<string, unknown>;
+  updated_at: string;
+}
+
+export interface NotesResponse {
+  item_id: string;
+  notes: Record<string, NoteEntry>;
+}
+
+export interface RawItemMeta {
+  item_id: string;
+  title: string;
+  style: string;
+  model: string;
+  engine: string;
+  t1_fallback: boolean;
+  llm_calls: number;
+  frames: number;
+  created_at: string;
+}
+
+export interface AISettings {
+  base_url: string;
+  model: string;
+  has_key: boolean;
+  key_from_env: boolean;
 }
 
 export interface Stats {
@@ -168,6 +198,7 @@ export function importPath(path: string) {
     needs_text: number;
     needs_review: number;
     warnings: string[];
+    asr_tasks: TaskInfo[];
   }>("/api/import", { method: "POST", body: JSON.stringify({ path }) });
 }
 
@@ -215,4 +246,49 @@ export function startFrames(itemId: string, count = 4) {
 
 export function getTask(taskId: string) {
   return request<TaskInfo>(`/api/tasks/${taskId}`);
+}
+
+export function generateRaw(payload: {
+  item_ids: string[];
+  style: Style;
+  t1: boolean;
+  include_frames: boolean;
+}) {
+  return request<{ items: RawItemMeta[]; errors: string[] }>("/api/raw", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getNotes(itemId: string) {
+  return request<NotesResponse>(`/api/notes/${itemId}`);
+}
+
+export function processNote(itemId: string, includeTranscript = true) {
+  return request<TaskInfo>(`/api/notes/${itemId}/process`, {
+    method: "POST",
+    body: JSON.stringify({ include_transcript: includeTranscript }),
+  });
+}
+
+export function exportNote(itemId: string, kind: "raw" | "processed") {
+  return request<{ item_id: string; kind: string; path: string }>(
+    `/api/notes/${itemId}/export`,
+    { method: "POST", body: JSON.stringify({ kind }) },
+  );
+}
+
+export function getAISettings() {
+  return request<AISettings>("/api/ai/settings");
+}
+
+export function saveAISettings(payload: {
+  base_url: string;
+  model: string;
+  api_key?: string;
+}) {
+  return request<AISettings>("/api/ai/settings", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
 }

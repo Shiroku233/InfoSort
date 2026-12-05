@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Literal
@@ -12,12 +14,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, importers, log, media, tasks
+from . import __version__, external_ai, importers, log, media, tasks
 from .config import Policy, data_root, db_path, frontend_dist, ollama_url, output_dir, t1_model
 from .db import Db
 from .ingest import ingest
 from .policy import PolicyError
-from .service import execute_run, plan
+from .service import build_raw, execute_run, export_note, plan, process_note
 from .text import human_duration
 
 StyleName = Literal["brief", "standard", "digest"]
@@ -51,6 +53,27 @@ class AsrTaskRequest(BaseModel):
 class FramesTaskRequest(BaseModel):
     item_id: str
     count: int = Field(default=4, ge=2, le=12)
+
+
+class RawRequest(BaseModel):
+    item_ids: list[str] = Field(min_length=1)
+    style: StyleName = "standard"
+    t1: bool = True
+    include_frames: bool = False
+
+
+class ProcessRequest(BaseModel):
+    include_transcript: bool = True
+
+
+class ExportRequest(BaseModel):
+    kind: Literal["raw", "processed"]
+
+
+class AISettingsRequest(BaseModel):
+    base_url: str = ""
+    model: str = ""
+    api_key: str | None = None
 
 
 def create_app(data_dir: str | Path | None = None) -> FastAPI:
@@ -229,7 +252,33 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             stats = ingest(db, result, path)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"导入失败：{exc}") from exc
-        return {"batch_id": stats.batch_id, **stats.as_row(), "warnings": stats.warnings}
+        # 默认行为：导入后自动给缺字幕条目排 ASR 任务（后台）
+        missing = (
+            db.list_items(status="needs_text", limit=50)
+            if os.environ.get("INFOSORT_AUTO_ASR", "1") != "0"
+            else []
+        )
+        running = {
+            task["item_id"]
+            for task in tasks.recent(100)
+            if task["kind"] == "asr" and task["status"] == "running"
+        }
+        asr_tasks = [
+            tasks.submit(
+                "asr",
+                row["id"],
+                lambda item_id=row["id"]: media.transcribe_item(root, item_id),
+                title=row["title"] or "",
+            )
+            for row in missing
+            if row["id"] not in running
+        ]
+        return {
+            "batch_id": stats.batch_id,
+            **stats.as_row(),
+            "warnings": stats.warnings,
+            "asr_tasks": asr_tasks,
+        }
 
     @app.post("/api/estimate")
     def run_estimate(request: EstimateRequest, db: Db = Depends(get_db)) -> dict:
@@ -373,6 +422,100 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     @app.get("/api/tasks")
     def list_tasks() -> dict:
         return {"items": tasks.recent()}
+
+    @app.post("/api/raw")
+    def create_raw(request: RawRequest, db: Db = Depends(get_db)) -> dict:
+        items = _items_by_ids(db, request.item_ids)
+        est, decision = plan(
+            db, items, Policy(), style=request.style, t1_enabled=request.t1, confirm=True
+        )
+        if not decision.ok:
+            raise HTTPException(
+                status_code=409,
+                detail={"errors": decision.errors, "warnings": decision.warnings},
+            )
+        out_root = _output_root(db, root)
+        results = []
+        errors = []
+        for item in items:
+            try:
+                result = build_raw(
+                    db,
+                    item,
+                    style=request.style,
+                    t1=request.t1,
+                    include_frames=request.include_frames,
+                    out_root=out_root,
+                )
+                results.append({"item_id": item["id"], "title": item["title"], **result["meta"]})
+            except Exception as exc:  # noqa: BLE001 - 单条失败不影响其他条目
+                errors.append(f"{item['title'][:30]}：{exc}")
+        return {"items": results, "errors": errors, "estimate": est.as_dict()}
+
+    @app.get("/api/notes/{item_id}")
+    def get_notes(item_id: str, db: Db = Depends(get_db)) -> dict:
+        if db.get_item(item_id) is None:
+            raise HTTPException(status_code=404, detail="条目不存在")
+        notes = db.list_notes(item_id)
+        payload = {}
+        for kind, row in notes.items():
+            payload[kind] = {
+                "content": row["content"],
+                "meta": json.loads(row["meta_json"] or "{}"),
+                "updated_at": row["updated_at"],
+            }
+        return {"item_id": item_id, "notes": payload}
+
+    @app.post("/api/notes/{item_id}/process")
+    def start_process(
+        item_id: str, request: ProcessRequest, db: Db = Depends(get_db)
+    ) -> dict:
+        item = db.get_item(item_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="条目不存在")
+        if not external_ai.configured(db):
+            raise HTTPException(status_code=400, detail="外部 AI 未配置：先填 base_url / model / key")
+        return tasks.submit(
+            "process",
+            item_id,
+            lambda: process_note(
+                db, item_id, include_transcript=request.include_transcript
+            ),
+            title=item["title"] or "",
+        )
+
+    @app.post("/api/notes/{item_id}/export")
+    def do_export(item_id: str, request: ExportRequest, db: Db = Depends(get_db)) -> dict:
+        try:
+            path = export_note(db, item_id, request.kind, _output_root(db, root))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"item_id": item_id, "kind": request.kind, "path": str(path)}
+
+    @app.get("/api/ai/settings")
+    def get_ai_settings(db: Db = Depends(get_db)) -> dict:
+        cfg = external_ai.config(db)
+        cfg["key_from_env"] = bool(os.environ.get("INFOSORT_AI_API_KEY"))
+        return cfg
+
+    @app.put("/api/ai/settings")
+    def update_ai_settings(request: AISettingsRequest, db: Db = Depends(get_db)) -> dict:
+        base_url = request.base_url.strip()
+        if base_url and not base_url.startswith(("http://", "https://")):
+            raise HTTPException(status_code=400, detail="base_url 必须以 http(s):// 开头")
+        db.set_setting("ai_base_url", base_url)
+        db.set_setting("ai_model", request.model.strip())
+        if request.api_key is not None:
+            db.set_setting("ai_api_key", request.api_key.strip())
+        return get_ai_settings(db)
+
+    @app.get("/api/files/assets/{sid}/{name}")
+    def asset_file(sid: str, name: str, db: Db = Depends(get_db)) -> FileResponse:
+        base = (_output_root(db, root) / "assets" / sid).resolve()
+        path = (base / name).resolve()
+        if not path.is_relative_to(base) or not path.is_file():
+            raise HTTPException(status_code=404, detail="文件不存在")
+        return FileResponse(path)
 
     return app
 

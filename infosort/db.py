@@ -74,6 +74,15 @@ CREATE TABLE IF NOT EXISTS segments (
     PRIMARY KEY (item_id, seq)
 );
 
+CREATE TABLE IF NOT EXISTS notes (
+    item_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    content TEXT NOT NULL,
+    meta_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (item_id, kind)
+);
+
 CREATE TABLE IF NOT EXISTS summaries (
     id TEXT PRIMARY KEY,
     item_id TEXT,
@@ -440,3 +449,21 @@ class Db:
             "INSERT OR REPLACE INTO settings(key, value) VALUES (?,?)", (key, value)
         )
         self.conn.commit()
+
+    # -- 笔记缓存（RAW / processed）---------------------------------------
+    def save_note(self, item_id: str, kind: str, content: str, meta: dict | None = None) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO notes(item_id, kind, content, meta_json, updated_at)"
+            " VALUES (?,?,?,?,?)",
+            (item_id, kind, content, json.dumps(meta or {}, ensure_ascii=False), utc_now_iso()),
+        )
+        self.conn.commit()
+
+    def get_note(self, item_id: str, kind: str) -> sqlite3.Row | None:
+        return self.conn.execute(
+            "SELECT * FROM notes WHERE item_id=? AND kind=?", (item_id, kind)
+        ).fetchone()
+
+    def list_notes(self, item_id: str) -> dict[str, sqlite3.Row]:
+        rows = self.conn.execute("SELECT * FROM notes WHERE item_id=?", (item_id,)).fetchall()
+        return {row["kind"]: row for row in rows}

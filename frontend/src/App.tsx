@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import DOMPurify from "dompurify";
+import { marked } from "marked";
 import * as api from "./api";
 import type {
+  AISettings,
   Estimate,
   Item,
   Preview,
-  RunResult,
   Settings,
   Stats,
   Style,
@@ -46,15 +48,19 @@ export default function App() {
   const [importing, setImporting] = useState(false);
 
   const [style, setStyle] = useState<Style>("standard");
-  const [theme, setTheme] = useState("");
   const [plan, setPlan] = useState<{ estimate: Estimate; decision: api.Decision; duration_text: string } | null>(null);
   const [running, setRunning] = useState(false);
   const [runErrors, setRunErrors] = useState<string[]>([]);
-  const [needsConfirm, setNeedsConfirm] = useState(false);
-  const [result, setResult] = useState<RunResult | null>(null);
   const [tasks, setTasks] = useState<Record<string, TaskInfo>>({});
   const [itemTask, setItemTask] = useState<Record<string, string>>({});
   const notified = useRef<Set<string>>(new Set());
+  const [includeFrames, setIncludeFrames] = useState(false);
+  const [useT1, setUseT1] = useState(true);
+  const [rawResults, setRawResults] = useState<api.RawItemMeta[]>([]);
+  const [notes, setNotes] = useState<Record<string, api.NotesResponse["notes"]>>({});
+  const [notePreview, setNotePreview] = useState<{ title: string; markdown: string } | null>(null);
+  const [aiSettings, setAiSettings] = useState<AISettings | null>(null);
+  const [aiForm, setAiForm] = useState({ base_url: "", model: "", api_key: "" });
 
   const selectedIds = useMemo(() => Array.from(selected), [selected]);
   const selectedKey = useMemo(() => [...selectedIds].sort().join(","), [selectedIds]);
@@ -105,6 +111,7 @@ export default function App() {
   useEffect(() => {
     api.health().then(setHealth).catch(showError);
     api.getSettings().then(setSettings).catch(showError);
+    api.getAISettings().then(setAiSettings).catch(() => undefined);
     void refreshStats();
   }, [showError, refreshStats]);
 
@@ -153,52 +160,25 @@ export default function App() {
     if (!importPath.trim()) return;
     setImporting(true);
     try {
+      const refreshItemsAfterImport = async () => {
+        await Promise.all([refreshItems(), refreshStats()]);
+      };
       const data = await api.importPath(importPath.trim());
+      for (const task of data.asr_tasks ?? []) {
+        setTasks((current) => ({ ...current, [task.id]: task }));
+        setItemTask((current) => ({ ...current, [task.item_id]: task.id }));
+      }
       notify(
         "ok",
-        `导入完成：新增 ${data.created} 条，重复跳过 ${data.skipped}，缺字幕 ${data.needs_text}`,
+        `导入完成：新增 ${data.created} 条，缺少字幕 ${data.needs_text} 条，已自动排队补字幕`,
       );
       setPreview(null);
-      await Promise.all([refreshItems(), refreshStats()]);
+      await refreshItemsAfterImport();
       setTab("library");
     } catch (error) {
       showError(error);
     } finally {
       setImporting(false);
-    }
-  }
-
-  async function handleRun(confirm = false) {
-    if (selectedIds.length === 0) return;
-    setRunning(true);
-    setRunErrors([]);
-    setNeedsConfirm(false);
-    try {
-      const data = await api.runSummaries(
-        selectedIds,
-        style,
-        style === "digest" ? theme || null : null,
-        t1,
-        confirm,
-      );
-      setResult(data);
-      notify("ok", `生成完成：${data.count} 个文件，用时 ${(data.elapsed_ms / 1000).toFixed(1)}s`);
-      await Promise.all([refreshItems(), refreshStats()]);
-    } catch (error) {
-      if (error instanceof api.ApiError) {
-        const detail = error.detail;
-        if (detail && typeof detail === "object" && "errors" in detail) {
-          const parsed = detail as { errors?: string[]; needs_confirm?: boolean };
-          setRunErrors(parsed.errors ?? []);
-          setNeedsConfirm(Boolean(parsed.needs_confirm));
-        } else {
-          setRunErrors([error.message]);
-        }
-      } else {
-        showError(error);
-      }
-    } finally {
-      setRunning(false);
     }
   }
 
@@ -222,16 +202,107 @@ export default function App() {
     for (const task of Object.values(tasks)) {
       if (task.status === "running" || notified.current.has(task.id)) continue;
       notified.current.add(task.id);
-      const label = task.kind === "asr" ? "字幕" : "关键画面";
+      const label = task.kind === "asr" ? "字幕" : task.kind === "frames" ? "关键画面" : "API 润色";
       if (task.status === "done") {
         notify("ok", `${label}完成：${task.title || task.item_id.slice(-8)}`);
         void refreshItems();
         void refreshStats();
+        if (task.kind === "process") void refreshNotes(task.item_id);
       } else {
         notify("error", `${label}失败：${task.title || task.item_id.slice(-8)} · ${task.message}`);
       }
     }
   }, [tasks, notify, refreshItems, refreshStats]);
+
+  useEffect(() => {
+    if (settings) setUseT1(settings.t1_enabled);
+  }, [settings]);
+
+  useEffect(() => {
+    if (aiSettings) {
+      setAiForm({ base_url: aiSettings.base_url, model: aiSettings.model, api_key: "" });
+    }
+  }, [aiSettings]);
+
+  async function refreshNotes(itemId: string) {
+    try {
+      const data = await api.getNotes(itemId);
+      setNotes((current) => ({ ...current, [itemId]: data.notes }));
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  async function handleGenerateRaw() {
+    if (selectedIds.length === 0) return;
+    setRunning(true);
+    setRunErrors([]);
+    setRawResults([]);
+    try {
+      const data = await api.generateRaw({
+        item_ids: selectedIds,
+        style,
+        t1: useT1,
+        include_frames: includeFrames,
+      });
+      setRawResults(data.items);
+      setRunErrors(data.errors);
+      await Promise.all(data.items.map((entry) => refreshNotes(entry.item_id)));
+      notify("ok", `RAW 完成：${data.items.length} 条`);
+      await Promise.all([refreshItems(), refreshStats()]);
+    } catch (error) {
+      if (error instanceof api.ApiError) {
+        const detail = error.detail;
+        if (detail && typeof detail === "object" && "errors" in detail) {
+          setRunErrors((detail as { errors?: string[] }).errors ?? []);
+        } else {
+          setRunErrors([error.message]);
+        }
+      } else {
+        showError(error);
+      }
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  async function handleProcess(itemId: string) {
+    try {
+      const task = await api.processNote(itemId);
+      setTasks((current) => ({ ...current, [task.id]: task }));
+      setItemTask((current) => ({ ...current, [itemId]: task.id }));
+      notify("info", "已提交外部 API 润色，完成后会提示…");
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  async function handleExport(itemId: string, kind: "raw" | "processed") {
+    try {
+      const result = await api.exportNote(itemId, kind);
+      notify("ok", `已导出 ${kind}：${result.path}`);
+      await refreshItems();
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  function showPreview(itemId: string, kind: "raw" | "processed") {
+    const note = notes[itemId]?.[kind];
+    if (!note) return;
+    const markdown = note.content.replace(/\]\(\.\.\/assets\//g, "](/api/files/assets/");
+    const title = rawResults.find((entry) => entry.item_id === itemId)?.title ?? itemId.slice(-8);
+    setNotePreview({ title: `${title} · ${kind}`, markdown });
+  }
+
+  async function handleSaveAI(payload: { base_url: string; model: string; api_key?: string }) {
+    try {
+      setAiSettings(await api.saveAISettings(payload));
+      notify("ok", "外部 AI 设置已保存");
+    } catch (error) {
+      showError(error);
+    }
+  }
 
   async function handleMaterial(kind: "asr" | "frames", item: Item) {
     try {
@@ -309,8 +380,12 @@ export default function App() {
           <section className="card">
             <h2>导入导出文件</h2>
             <p className="hint">
-              支持 BiliShelf JSON/CSV、yt-dlp 文件夹（info.json + vtt/srt）、MarkDownload/通用 Markdown。
-              只读文件，不采集、不登录。
+              支持 BiliShelf JSON/CSV（含收藏夹）、yt-dlp 文件夹（info.json + vtt/srt）、MarkDownload/通用 Markdown。
+              只读文件，不采集、不登录。路径示例：<code>E:\Exports\bilibili</code> 或{" "}
+              <code>E:\Exports\collection.json</code>。
+            </p>
+            <p className="hint">
+              导入后会自动给「缺字幕」条目排队补字幕（后台任务）；失败或超 90 分钟的条目会保持缺字幕状态。
             </p>
             <div className="row">
               <input
@@ -511,7 +586,7 @@ export default function App() {
         {tab === "run" && (
           <section className="card">
             <h2>运行</h2>
-            <div className="row">
+            <div className="row wrap">
               <label className="field">
                 模板
                 <select value={style} onChange={(event) => setStyle(event.target.value as Style)}>
@@ -522,17 +597,35 @@ export default function App() {
                   ))}
                 </select>
               </label>
-              {style === "digest" && (
-                <label className="field grow">
-                  主题（留空按收藏夹/筛选自动生成）
-                  <input value={theme} onChange={(event) => setTheme(event.target.value)} />
-                </label>
-              )}
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={includeFrames}
+                  onChange={(event) => setIncludeFrames(event.target.checked)}
+                />
+                加关键画面（默认无，较慢）
+              </label>
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={useT1}
+                  onChange={(event) => setUseT1(event.target.checked)}
+                />
+                用 T1 本地模型（不可用自动降级 T0）
+              </label>
               <span className="spacer" />
-              <button className="primary" onClick={() => handleRun(false)} disabled={running || selected.size === 0}>
-                {running ? "生成中…" : "生成 Markdown"}
+              <button
+                className="primary"
+                onClick={() => void handleGenerateRaw()}
+                disabled={running || selected.size === 0}
+              >
+                {running ? "生成中…" : "生成 RAW"}
               </button>
             </div>
+
+            <p className="hint">
+              RAW = 本地提纲/笔记，生成后可直接预览；配置外部 AI 后可逐条润色为 processed，最后再选择导出哪一份。
+            </p>
 
             <div className="plan">
               <div>
@@ -544,7 +637,7 @@ export default function App() {
                 <div className="warn-line">
                   ! 有{" "}
                   {items.filter((item) => selected.has(item.id) && item.status === "needs_text").length}{" "}
-                  条缺字幕：可回「库」页点「补字幕」，或直接生成（降级为标题/简介级）
+                  条缺字幕：建议先回「库」补字幕（导入后会自动排队），否则只能按简介生成
                 </div>
               )}
               {plan && (
@@ -563,29 +656,81 @@ export default function App() {
                   x {error}
                 </div>
               ))}
-              {needsConfirm && (
-                <button onClick={() => handleRun(true)} disabled={running}>
-                  确认超总时长，继续
-                </button>
-              )}
             </div>
 
-            {result && (
+            {rawResults.length > 0 && (
               <div className="result">
-                <h3>已生成 {result.count} 个文件</h3>
-                {typeof result.t1_used === "number" && (
-                  <p className="hint">
-                    T1：改写 {result.t1_used} 条，降级 {result.t1_fallback ?? 0} 条
-                    {result.t1_available === false ? "（Ollama 不可用，输出为 T0 摘要）" : ""}
-                  </p>
-                )}
-                <ul>
-                  {result.paths.map((path) => (
-                    <li key={path}>
-                      <code>{path}</code>
-                      <button onClick={() => void navigator.clipboard?.writeText(path)}>复制路径</button>
-                    </li>
-                  ))}
+                <div className="row">
+                  <h3>已生成 {rawResults.length} 份 RAW</h3>
+                  <span className="spacer" />
+                  <button
+                    onClick={() =>
+                      rawResults.forEach((entry) => void handleExport(entry.item_id, "raw"))
+                    }
+                  >
+                    全部导出 RAW
+                  </button>
+                  <button
+                    onClick={() =>
+                      rawResults.forEach((entry) => {
+                        if (notes[entry.item_id]?.processed) {
+                          void handleExport(entry.item_id, "processed");
+                        }
+                      })
+                    }
+                  >
+                    全部导出 processed
+                  </button>
+                </div>
+                <ul className="note-list">
+                  {rawResults.map((entry) => {
+                    const entryNotes = notes[entry.item_id] ?? {};
+                    return (
+                      <li key={entry.item_id} className="note-card">
+                        <div className="note-meta">
+                          <strong>{entry.title}</strong>
+                          <span>
+                            {entry.engine}
+                            {entry.model && entry.model !== "none" ? ` · ${entry.model}` : ""}
+                            {entry.t1_fallback ? " · T1 降级" : ""}
+                            {entry.frames ? ` · 画面 ${entry.frames}` : ""}
+                          </span>
+                        </div>
+                        <div className="note-actions">
+                          <button
+                            disabled={!entryNotes.raw}
+                            onClick={() => showPreview(entry.item_id, "raw")}
+                          >
+                            预览 RAW
+                          </button>
+                          <button
+                            disabled={!entryNotes.raw}
+                            onClick={() => void handleExport(entry.item_id, "raw")}
+                          >
+                            导出 RAW
+                          </button>
+                          {entryNotes.processed ? (
+                            <>
+                              <button onClick={() => showPreview(entry.item_id, "processed")}>
+                                预览 processed
+                              </button>
+                              <button
+                                onClick={() => void handleExport(entry.item_id, "processed")}
+                              >
+                                导出 processed
+                              </button>
+                            </>
+                          ) : aiSettings?.has_key ? (
+                            <button onClick={() => void handleProcess(entry.item_id)}>
+                              调用 API 润色
+                            </button>
+                          ) : (
+                            <span className="hint">未配置外部 AI</span>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             )}
@@ -613,6 +758,57 @@ export default function App() {
               />
               启用 T1（本地 Ollama：{settings.t1_model ?? "qwen2.5:7b"}；不可用自动降级 T0）
             </label>
+
+            <div className="ai-settings">
+              <h3>外部 AI（可选，OpenAI 兼容接口）</h3>
+              <p className="hint">
+                填任意兼容 <code>/chat/completions</code> 的服务（DeepSeek / OpenAI / Moonshot / 本地 vLLM）。
+                只有点「调用 API 润色」时才会发送，RAW 与 processed 都缓存在本地。
+              </p>
+              <label className="field block">
+                Base URL
+                <input
+                  value={aiForm.base_url}
+                  placeholder="https://api.deepseek.com/v1"
+                  onChange={(event) => setAiForm({ ...aiForm, base_url: event.target.value })}
+                />
+              </label>
+              <label className="field block">
+                模型名
+                <input
+                  value={aiForm.model}
+                  placeholder="deepseek-chat"
+                  onChange={(event) => setAiForm({ ...aiForm, model: event.target.value })}
+                />
+              </label>
+              <label className="field block">
+                API Key（本地保存；留空表示不修改）
+                <input
+                  type="password"
+                  value={aiForm.api_key}
+                  placeholder={aiSettings?.has_key ? "已配置，留空保持不变" : "sk-…"}
+                  onChange={(event) => setAiForm({ ...aiForm, api_key: event.target.value })}
+                />
+              </label>
+              <div className="row">
+                <button
+                  className="primary"
+                  onClick={() =>
+                    void handleSaveAI({
+                      base_url: aiForm.base_url,
+                      model: aiForm.model,
+                      api_key: aiForm.api_key || undefined,
+                    })
+                  }
+                >
+                  保存外部 AI 设置
+                </button>
+                <span className="hint">
+                  {aiSettings?.has_key ? "Key 已配置" : "Key 未配置"}
+                  {aiSettings?.key_from_env ? "（来自环境变量）" : ""}
+                </span>
+              </div>
+            </div>
             <div className="limits">
               <h3>硬限制</h3>
               <ul>
@@ -630,6 +826,25 @@ export default function App() {
       <footer className="footer">
         本地运行 · 无登录 · 不采集 · 只写 Markdown（docs/05、docs/06）
       </footer>
+
+      {notePreview && (
+        <div className="modal-backdrop" onClick={() => setNotePreview(null)}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-head">
+              <h3>{notePreview.title}</h3>
+              <button onClick={() => setNotePreview(null)} aria-label="关闭预览">
+                ×
+              </button>
+            </div>
+            <div
+              className="markdown-body"
+              dangerouslySetInnerHTML={{
+                __html: DOMPurify.sanitize(marked.parse(notePreview.markdown) as string),
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

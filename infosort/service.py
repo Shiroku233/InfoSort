@@ -312,6 +312,119 @@ def _text_of(db: Db, item_id: str) -> str:
     return row["text"] if row else ""
 
 
+# -- RAW / processed 缓存与导出 -------------------------------------------
+def build_raw(
+    db: Db,
+    item,
+    *,
+    style: str = "standard",
+    t1: bool = True,
+    include_frames: bool = False,
+    out_root: Path | None = None,
+    max_calls: int = 4,
+) -> dict:
+    """本地生成 RAW（不写文件，存 notes 缓存）；可选抽画面。"""
+    item_id = item["id"]
+    text = _text_of(db, item_id)
+    if not text.strip():
+        raise ValueError("条目没有文本：先补字幕")
+    segments = load_segments(db, item_id)
+    root = Path(out_root) if out_root else db.path.parent
+    if include_frames:
+        from . import media
+
+        media.extract_frames(root, item_id, 4)
+    summary = summarize(item["title"], text, segments, style)
+    model = "none"
+    calls = 0
+    fallback = False
+    if t1:
+        try:
+            outcome = t1_service.analyze(
+                item["title"], text, segments, style, max_calls=max_calls
+            )
+            summary = outcome.result
+            model = t1_model()
+            calls = outcome.calls
+        except t1_service.T1Unavailable:
+            fallback = True
+    md = render_item(
+        item,
+        summary,
+        style=style,
+        model=model,
+        tags=summary.keywords[:3] or None,
+        transcript_lines=_transcript_paragraphs(segments, text),
+        frames=_frame_links(root, item_id),
+    )
+    meta = {
+        "style": style,
+        "model": model,
+        "engine": "T1" if model != "none" else "T0",
+        "t1_fallback": fallback,
+        "llm_calls": calls,
+        "frames": len(_frame_links(root, item_id)),
+        "created_at": to_iso_z(utc_now()),
+    }
+    db.save_note(item_id, "raw", md, meta)
+    return {"item_id": item_id, "markdown": md, "meta": meta}
+
+
+def process_note(
+    db: Db,
+    item_id: str,
+    *,
+    include_transcript: bool = True,
+    timeout: float = 180.0,
+) -> dict:
+    """把 RAW + 原文发给用户配置的外部 AI，产出 processed（缓存）。"""
+    from . import external_ai
+
+    item = db.get_item(item_id)
+    if item is None:
+        raise ValueError("条目不存在")
+    raw = db.get_note(item_id, "raw")
+    if raw is None:
+        raise ValueError("还没有 RAW：先生成本地提纲")
+    transcript = ""
+    if include_transcript:
+        text = _text_of(db, item_id)
+        transcript = "\n\n".join(
+            paragraph["text"] for paragraph in _transcript_paragraphs(load_segments(db, item_id), text)
+        )
+    cfg = external_ai.config(db)
+    markdown = external_ai.expand(
+        item["title"],
+        raw["content"],
+        transcript,
+        base_url=cfg["base_url"],
+        model=cfg["model"],
+        key=external_ai.api_key(db),
+        timeout=timeout,
+    )
+    meta = {
+        "model": cfg["model"],
+        "base_url": cfg["base_url"],
+        "include_transcript": include_transcript,
+        "created_at": to_iso_z(utc_now()),
+    }
+    db.save_note(item_id, "processed", markdown, meta)
+    return {"item_id": item_id, "markdown": markdown, "meta": meta}
+
+
+def export_note(db: Db, item_id: str, kind: str, out_root: Path) -> Path:
+    """把缓存的 RAW/processed 导出成 md 文件（不覆盖同名）。"""
+    item = db.get_item(item_id)
+    if item is None:
+        raise ValueError("条目不存在")
+    note = db.get_note(item_id, kind)
+    if note is None:
+        raise ValueError(f"还没有 {kind} 笔记")
+    path = write_markdown(out_root, item, note["content"])
+    db.set_item_status(item_id, "summarized")
+    return path
+
+
 def common_platform(items: list) -> str:
     platforms = {item["platform"] for item in items}
     return platforms.pop() if len(platforms) == 1 else ""
