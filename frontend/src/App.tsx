@@ -46,6 +46,9 @@ export default function App() {
   const [importPath, setImportPath] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [importing, setImporting] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
 
   const [style, setStyle] = useState<Style>("standard");
   const [plan, setPlan] = useState<{ estimate: Estimate; decision: api.Decision; duration_text: string } | null>(null);
@@ -179,6 +182,32 @@ export default function App() {
     try {
       setPreview(await api.previewImport(importPath.trim()));
       notify("info", "预览完成，确认后才会写库");
+    } catch (error) {
+      showError(error);
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  async function handleUpload(files: File[]) {
+    if (files.length === 0) return;
+    setImporting(true);
+    try {
+      const paths = files.map(
+        (file) => (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
+      );
+      const data = await api.uploadImport(files, paths);
+      for (const task of data.asr_tasks ?? []) {
+        setTasks((current) => ({ ...current, [task.id]: task }));
+        setItemTask((current) => ({ ...current, [task.item_id]: task.id }));
+      }
+      notify(
+        "ok",
+        `上传导入完成：新增 ${data.created} 条，重复 ${data.skipped} 条，缺文字 ${data.needs_text} 条`,
+      );
+      setPreview(null);
+      await Promise.all([refreshItems(), refreshStats()]);
+      setTab("library");
     } catch (error) {
       showError(error);
     } finally {
@@ -578,6 +607,65 @@ export default function App() {
               点卡片填入示例路径，也可以直接粘贴自己的路径或文件位置。
               超过 90 分钟的视频、抓不到字幕的条目会保持「缺文字」。
             </p>
+
+            <div
+              className={`dropzone ${dragActive ? "active" : ""}`}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDragActive(false);
+                void handleUpload(Array.from(event.dataTransfer.files));
+              }}
+            >
+              <strong>{importing ? "正在上传并解析…" : "把导出的文件拖到这里"}</strong>
+              <span className="hint">
+                支持 BiliShelf 的 .json/.csv、MarkDownload 的 .md、yt-dlp 文件夹里的文件（可多选），
+                也可以直接拖 zip。
+              </span>
+              <div className="row">
+                <button type="button" onClick={() => fileInput.current?.click()} disabled={importing}>
+                  选择文件
+                </button>
+                <button
+                  type="button"
+                  onClick={() => folderInput.current?.click()}
+                  disabled={importing}
+                >
+                  选择文件夹
+                </button>
+              </div>
+              <input
+                ref={fileInput}
+                type="file"
+                multiple
+                hidden
+                accept=".json,.csv,.md,.html,.htm,.zip,.info.json"
+                onChange={(event) => {
+                  void handleUpload(Array.from(event.target.files ?? []));
+                  event.target.value = "";
+                }}
+              />
+              <input
+                ref={(element) => {
+                  folderInput.current = element;
+                  element?.setAttribute("webkitdirectory", "");
+                  element?.setAttribute("directory", "");
+                }}
+                type="file"
+                multiple
+                hidden
+                onChange={(event) => {
+                  void handleUpload(Array.from(event.target.files ?? []));
+                  event.target.value = "";
+                }}
+              />
+            </div>
+
+            <p className="hint">或者粘贴本机路径（适合大文件夹，不经过浏览器上传）：</p>
             <div className="row">
               <input
                 className="grow"

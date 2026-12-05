@@ -5,13 +5,15 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
+import uuid
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -152,6 +154,27 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    def _queue_asr(db: Db) -> list[dict]:
+        """导入后默认给缺文字条目排队转写（可用 INFOSORT_AUTO_ASR=0 关闭）。"""
+        if os.environ.get("INFOSORT_AUTO_ASR", "1") == "0":
+            return []
+        missing = db.list_items(status="needs_text", limit=50)
+        running = {
+            task["item_id"]
+            for task in tasks.recent(100)
+            if task["kind"] == "asr" and task["status"] == "running"
+        }
+        return [
+            tasks.submit(
+                "asr",
+                row["id"],
+                lambda item_id=row["id"]: media.transcribe_item(root, item_id),
+                title=row["title"] or "",
+            )
+            for row in missing
+            if row["id"] not in running
+        ]
 
     def get_db() -> Iterator[Db]:
         try:
@@ -304,31 +327,60 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"导入失败：{exc}") from exc
         # 默认行为：导入后自动给缺字幕条目排 ASR 任务（后台）
-        missing = (
-            db.list_items(status="needs_text", limit=50)
-            if os.environ.get("INFOSORT_AUTO_ASR", "1") != "0"
-            else []
-        )
-        running = {
-            task["item_id"]
-            for task in tasks.recent(100)
-            if task["kind"] == "asr" and task["status"] == "running"
-        }
-        asr_tasks = [
-            tasks.submit(
-                "asr",
-                row["id"],
-                lambda item_id=row["id"]: media.transcribe_item(root, item_id),
-                title=row["title"] or "",
-            )
-            for row in missing
-            if row["id"] not in running
-        ]
+        asr_tasks = _queue_asr(db)
         return {
             "batch_id": stats.batch_id,
             **stats.as_row(),
             "warnings": stats.warnings,
             "asr_tasks": asr_tasks,
+        }
+
+    @app.post("/api/import/upload")
+    async def upload_import(
+        files: list[UploadFile] = File(...),
+        paths: str = Form(default="[]"),
+        db: Db = Depends(get_db),
+    ) -> dict:
+        try:
+            relative = json.loads(paths)
+            if not isinstance(relative, list):
+                relative = []
+        except json.JSONDecodeError:
+            relative = []
+        if not files:
+            raise HTTPException(status_code=400, detail="没有收到文件")
+        if len(files) > 500:
+            raise HTTPException(status_code=413, detail="一次最多 500 个文件")
+        temp = root / "tmp" / "uploads" / uuid.uuid4().hex
+        temp.mkdir(parents=True, exist_ok=True)
+        total = 0
+        try:
+            for index, upload in enumerate(files):
+                raw_name = str(relative[index]) if index < len(relative) else (upload.filename or "file")
+                parts = [part for part in Path(raw_name).parts if part not in {"..", ".", "/", "\\"}]
+                if not parts:
+                    continue
+                target = temp.joinpath(*parts)
+                data = await upload.read()
+                total += len(data)
+                if total > 300 * 1024 * 1024:
+                    raise HTTPException(status_code=413, detail="上传内容超过 300MB")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+            _extract_zips(temp)
+            result = importers.load(temp)
+            stats = ingest(db, result, temp)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"导入失败：{exc}") from exc
+        finally:
+            shutil.rmtree(temp, ignore_errors=True)
+        return {
+            "batch_id": stats.batch_id,
+            **stats.as_row(),
+            "warnings": stats.warnings,
+            "asr_tasks": _queue_asr(db),
         }
 
     @app.post("/api/estimate")
@@ -682,6 +734,24 @@ def _items_by_ids(db: Db, item_ids: list[str]) -> list:
     if missing:
         raise HTTPException(status_code=404, detail=f"找不到条目：{', '.join(missing)}")
     return items
+
+
+def _extract_zips(folder: Path) -> None:
+    """把上传的 zip 解到子目录；拒绝路径穿越。"""
+    for archive in list(folder.rglob("*.zip")):
+        destination = folder / "unzipped" / archive.stem
+        destination.mkdir(parents=True, exist_ok=True)
+        try:
+            with zipfile.ZipFile(archive) as bundle:
+                for member in bundle.infolist():
+                    target = (destination / member.filename).resolve()
+                    if not target.is_relative_to(destination.resolve()):
+                        continue
+                    bundle.extract(member, destination)
+        except zipfile.BadZipFile:
+            continue
+        finally:
+            archive.unlink(missing_ok=True)
 
 
 def _output_root(db: Db, root: Path) -> Path:

@@ -1003,6 +1003,29 @@ td.check input {
   word-break: break-all;
 }
 
+.dropzone {
+  margin: 14px 0;
+  padding: 20px;
+  border: 2px dashed var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.dropzone.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.dropzone strong {
+  font-size: 14px;
+}
+
 .note-task {
   margin-left: auto;
   font-size: 12px;

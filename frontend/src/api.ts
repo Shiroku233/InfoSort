@@ -256,6 +256,35 @@ export function getTask(taskId: string) {
   return request<TaskInfo>(`/api/tasks/${taskId}`);
 }
 
+export function uploadImport(files: File[], paths: string[]) {
+  const form = new FormData();
+  files.forEach((file) => form.append("files", file, file.name));
+  form.append("paths", JSON.stringify(paths));
+  return fetch("/api/import/upload", { method: "POST", body: form }).then(async (response) => {
+    const text = await response.text();
+    let data: unknown = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = { detail: text.slice(0, 300) };
+    }
+    if (!response.ok) {
+      const detail = (data as { detail?: unknown } | null)?.detail;
+      throw new ApiError(response.status, typeof detail === "string" ? detail : "上传导入失败", detail);
+    }
+    return data as {
+      batch_id: string;
+      total: number;
+      created: number;
+      skipped: number;
+      needs_text: number;
+      needs_review: number;
+      warnings: string[];
+      asr_tasks: TaskInfo[];
+    };
+  });
+}
+
 export function generateRaw(payload: {
   item_ids: string[];
   style: Style;

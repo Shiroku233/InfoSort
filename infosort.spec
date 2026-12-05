@@ -35,6 +35,8 @@ hiddenimports = [
     "onnxruntime",
     "tokenizers",
     "huggingface_hub",
+    "python_multipart",
+    "multipart",
     "uvicorn.logging",
     "uvicorn.loops",
     "uvicorn.loops.auto",

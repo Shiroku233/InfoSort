@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -41,6 +42,18 @@ def test_raw_notes_export(work_dir: Path, bili_json: Path) -> None:
     )
     assert exported.status_code == 200
     assert Path(exported.json()["path"]).exists()
+
+
+def test_upload_import(work_dir: Path, bili_json: Path) -> None:
+    client = _client(work_dir)
+    payload = bili_json.read_bytes()
+    response = client.post(
+        "/api/import/upload",
+        files={"files": ("bili.json", payload, "application/json")},
+        data={"paths": json.dumps(["bili.json"])},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["created"] == 2
 
 
 def test_session_cache_purged_on_startup(work_dir: Path, bili_json: Path) -> None:

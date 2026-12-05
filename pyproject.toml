@@ -13,6 +13,7 @@ dependencies = [
     "jieba>=0.42",
     "python-ulid>=2.0",
     "httpx>=0.27",
+    "python-multipart>=0.0.9",
 ]
 
 [project.optional-dependencies]
