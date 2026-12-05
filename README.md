@@ -59,8 +59,8 @@ B 站多 P 视频建议带 `?p=N` 的链接分别下载，InfoSort 会按 P 建�
 1. 双击 `dist\InfoSort\InfoSort.exe`，Chrome 自动打开 `http://127.0.0.1:8765`；
 2. 顶部选 **导入**；
 3. 两种方式任选：
-   - **拖拽**：把 BiliShelf 的 `.json/.csv`、MarkDownload 的 `.md`、整个导出文件夹或 `.zip` 拖进虚线框；
-   - **选择文件夹**：点「选择文件夹」选 `E:\Exports\bilibili`（不经过浏览器上传，适合大文件夹）；
+   - **拖拽**：把 BiliShelf 的 `.json/.csv`、MarkDownload 的 `.md` 或 `.zip` 拖进虚线框（可多选）；
+   - **选择文件夹**：点「选择文件夹」选 `E:\Exports\bilibili`（适合整个导出目录，不经过浏览器逐文件上传）；
 4. 等待解析完成，库页出现条目；
 5. 导入后会自动给缺文字条目排队转写，失败会显示原因。
 
