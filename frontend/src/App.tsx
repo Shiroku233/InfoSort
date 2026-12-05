@@ -557,14 +557,8 @@ export default function App() {
                 },
                 {
                   title: "网页 Markdown",
-                  tag: "MarkDownload / .md",
-                  desc: "用 MarkDownload 等工具保存的网页正文，直接是 .md 文件。",
-                  example: "E:\\Exports\\markdown",
-                },
-                {
-                  title: "知乎文章",
-                  tag: "知乎 · .html",
-                  desc: "知乎文章页「另存为」的 HTML；自动提取标题、作者、正文。",
+                  tag: "MarkDownload · .md",
+                  desc: "知乎、网页文章：用 MarkDownload 插件保存成 .md。",
                   example: "E:\\Exports\\zhihu",
                 },
               ].map((card) => (
