@@ -182,7 +182,10 @@ def transcribe_item(
                     raise RuntimeError("音频下载失败（可能需要登录或视频失效）")
             audio = temp_audio
         prompt = asr.build_initial_prompt(item["title"], description)
-        _ensure_duration(item["duration_sec"] or _probe_duration(audio))
+        duration = item["duration_sec"] or _probe_duration(audio)
+        _ensure_duration(duration)
+        if duration:
+            db.set_duration(item_id, duration)
         segments = asr.transcribe(audio, model_size=model, language=language, initial_prompt=prompt)
         text = asr.segments_to_text(segments)
         db.set_text(item_id, "subtitle", text, language)
@@ -262,6 +265,8 @@ def extract_frames(
     if not duration:
         duration = _probe_duration(video)
     _ensure_duration(duration)
+    if duration:
+        db.set_duration(item_id, duration)
     planned = frame_count_for_duration(duration) if not count else int(count)
     timestamps = frame_timestamps(segments, duration, planned)
     if not timestamps:

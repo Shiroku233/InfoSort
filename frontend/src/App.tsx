@@ -46,7 +46,6 @@ export default function App() {
   const [plan, setPlan] = useState<{ estimate: Estimate; decision: Decision; duration_text: string } | null>(null);
   const [running, setRunning] = useState(false);
   const [runErrors, setRunErrors] = useState<string[]>([]);
-  const [includeFrames, setIncludeFrames] = useState(false);
   const [useT1, setUseT1] = useState(true);
   const [rawResults, setRawResults] = useState<RawItemMeta[]>([]);
   const [notes, setNotes] = useState<Record<string, NotesResponse["notes"]>>({});
@@ -70,10 +69,6 @@ export default function App() {
 
   const selectedIds = useMemo(() => Array.from(selected), [selected]);
   const selectedKey = useMemo(() => [...selectedIds].sort().join(","), [selectedIds]);
-  const selectedDuration = useMemo(
-    () => items.filter((item) => selected.has(item.id)).reduce((sum, item) => sum + (item.duration_sec ?? 0), 0),
-    [items, selected],
-  );
   const t1 = settings?.t1_enabled ?? false;
   const chooserNotes = chooser ? (notes[chooser.itemId] ?? {}) : {};
 
@@ -201,7 +196,6 @@ export default function App() {
         item_ids: selectedIds,
         style,
         t1: useT1,
-        include_frames: includeFrames,
       });
       setRawResults(data.items);
       setRunErrors(data.errors);
@@ -283,6 +277,31 @@ export default function App() {
     return Boolean(taskId && taskCenter.tasks[taskId]?.status === "running");
   }
 
+  async function handleDeleteItem(item: Item) {
+    const label = item.title || item.id.slice(-8);
+    if (!window.confirm(`确定删除《${label}》？\n会删除字幕、笔记和已截画面；本地源视频不会删除。`)) {
+      return;
+    }
+    try {
+      await api.deleteItem(item.id);
+      setSelected((current) => {
+        const next = new Set(current);
+        next.delete(item.id);
+        return next;
+      });
+      setNotes((current) => {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
+      });
+      setRawResults((current) => current.filter((entry) => entry.item_id !== item.id));
+      await Promise.all([refreshItems(), refreshStats()]);
+      notify("ok", `已删除：${label}`);
+    } catch (error) {
+      showError(error);
+    }
+  }
+
   function toggle(id: string) {
     if (isItemBusy(id)) return;
     setSelected((current) => {
@@ -328,7 +347,6 @@ export default function App() {
             items={items}
             selected={selected}
             setSelected={setSelected}
-            selectedDuration={selectedDuration}
             loading={loading}
             tasks={taskCenter.tasks}
             itemTask={taskCenter.itemTask}
@@ -345,6 +363,7 @@ export default function App() {
               });
               void taskCenter.handleMaterial(kind, item);
             }}
+            onDeleteItem={(item) => void handleDeleteItem(item)}
             onGoRun={() => setTab("run")}
           />
         )}
@@ -352,13 +371,10 @@ export default function App() {
           <RunPanel
             style={style}
             setStyle={setStyle}
-            includeFrames={includeFrames}
-            setIncludeFrames={setIncludeFrames}
             useT1={useT1}
             setUseT1={setUseT1}
             running={running}
             selected={selected}
-            selectedDuration={selectedDuration}
             items={items}
             plan={plan}
             runErrors={runErrors}

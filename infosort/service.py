@@ -327,21 +327,16 @@ def build_raw(
     *,
     style: str = "standard",
     t1: bool = True,
-    include_frames: bool = False,
     out_root: Path | None = None,
     max_calls: int = 4,
 ) -> dict:
-    """本地生成 RAW（不写文件，存 notes 缓存）；可选抽画面。"""
+    """本地生成 RAW（不写文件，存 notes 缓存）；已有画面会自动附上。"""
     item_id = item["id"]
     text = _text_of(db, item_id)
     if not text.strip():
         raise ValueError("条目没有文本：先补字幕")
     segments = load_segments(db, item_id)
     root = Path(out_root) if out_root else db.path.parent
-    if include_frames:
-        from . import media
-
-        media.extract_frames(root, item_id, 4)
     summary = summarize(item["title"], text, segments, style)
     model = "none"
     calls = 0

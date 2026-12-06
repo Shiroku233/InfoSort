@@ -9,7 +9,6 @@ import type {
   Style,
   TaskInfo,
 } from "../types";
-import { formatDuration } from "../lib/format";
 import { STYLE_LABEL } from "../lib/labels";
 
 type ChooserTarget = { itemId: string; title: string; mode: "download" | "preview" };
@@ -17,13 +16,10 @@ type ChooserTarget = { itemId: string; title: string; mode: "download" | "previe
 interface RunPanelProps {
   style: Style;
   setStyle: Dispatch<SetStateAction<Style>>;
-  includeFrames: boolean;
-  setIncludeFrames: Dispatch<SetStateAction<boolean>>;
   useT1: boolean;
   setUseT1: Dispatch<SetStateAction<boolean>>;
   running: boolean;
   selected: Set<string>;
-  selectedDuration: number;
   items: Item[];
   plan: { estimate: Estimate; decision: Decision; duration_text: string } | null;
   runErrors: string[];
@@ -42,13 +38,10 @@ interface RunPanelProps {
 export default function RunPanel({
   style,
   setStyle,
-  includeFrames,
-  setIncludeFrames,
   useT1,
   setUseT1,
   running,
   selected,
-  selectedDuration,
   items,
   plan,
   runErrors,
@@ -80,14 +73,6 @@ export default function RunPanel({
         <label className="checkbox">
           <input
             type="checkbox"
-            checked={includeFrames}
-            onChange={(event) => setIncludeFrames(event.target.checked)}
-          />
-          加关键画面（默认无，较慢）
-        </label>
-        <label className="checkbox">
-          <input
-            type="checkbox"
             checked={useT1}
             onChange={(event) => setUseT1(event.target.checked)}
           />
@@ -110,8 +95,7 @@ export default function RunPanel({
 
       <div className="plan">
         <div>
-          选中 <strong>{selected.size}</strong> 条 · 总时长{" "}
-          <strong>{formatDuration(selectedDuration)}</strong>
+          选中 <strong>{selected.size}</strong> 条
         </div>
         {items.filter((item) => selected.has(item.id) && item.status === "needs_text").length > 0 && (
           <div className="warn-line">

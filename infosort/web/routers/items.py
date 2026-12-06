@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ...db import Db
+from ...ids import short_id
 from ...text import human_duration
 from ..deps import get_db, get_root, output_root
 
@@ -64,6 +66,22 @@ def get_item(item_id: str, db: Db = Depends(get_db)) -> dict:
     }
     data["segments"] = len(db.get_segments(item_id))
     return data
+
+
+@router.delete("/items/{item_id}")
+def delete_item(
+    item_id: str,
+    db: Db = Depends(get_db),
+    root: Path = Depends(get_root),
+) -> dict:
+    if db.get_item(item_id) is None:
+        raise HTTPException(status_code=404, detail="条目不存在")
+    assets = Path(output_root(db, root)) / "assets"
+    asset_dir = assets / short_id(item_id)
+    deleted = db.delete_item(item_id)
+    if deleted and asset_dir.is_dir():
+        shutil.rmtree(asset_dir, ignore_errors=True)
+    return {"deleted": deleted, "item_id": item_id}
 
 
 @router.get("/collections")

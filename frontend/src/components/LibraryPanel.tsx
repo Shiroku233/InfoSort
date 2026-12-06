@@ -1,6 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { Item, TaskInfo } from "../types";
-import { formatDuration } from "../lib/format";
 import { STATUS_LABEL } from "../lib/labels";
 
 interface LibraryPanelProps {
@@ -14,7 +13,6 @@ interface LibraryPanelProps {
   items: Item[];
   selected: Set<string>;
   setSelected: Dispatch<SetStateAction<Set<string>>>;
-  selectedDuration: number;
   loading: boolean;
   tasks: Record<string, TaskInfo>;
   itemTask: Record<string, string>;
@@ -23,6 +21,7 @@ interface LibraryPanelProps {
   onToggle: (id: string) => void;
   onOpenItemReader: (item: Item) => void;
   onMaterial: (kind: "asr" | "frames", item: Item) => void;
+  onDeleteItem: (item: Item) => void;
   onGoRun: () => void;
 }
 
@@ -37,7 +36,6 @@ export default function LibraryPanel({
   items,
   selected,
   setSelected,
-  selectedDuration,
   loading,
   tasks,
   itemTask,
@@ -46,6 +44,7 @@ export default function LibraryPanel({
   onToggle,
   onOpenItemReader,
   onMaterial,
+  onDeleteItem,
   onGoRun,
 }: LibraryPanelProps) {
   function selectable(item: Item): boolean {
@@ -88,7 +87,7 @@ export default function LibraryPanel({
 
       <div className="row selection-bar">
         <span>
-          显示 {items.length} 条 · 已选 {selected.size} 条 · 已选时长 {formatDuration(selectedDuration)}
+          显示 {items.length} 条 · 已选 {selected.size} 条
         </span>
         <span className="spacer" />
         <button onClick={onSelectAllVisible} disabled={items.length === 0}>
@@ -118,7 +117,6 @@ export default function LibraryPanel({
             </th>
             <th>标题</th>
             <th>平台</th>
-            <th>时长</th>
             <th>字数</th>
             <th>状态</th>
             <th>素材</th>
@@ -155,7 +153,6 @@ export default function LibraryPanel({
                   {item.title || "（无标题）"}
                 </td>
                 <td>{item.platform}</td>
-                <td>{item.duration_text}</td>
                 <td>{item.chars}</td>
                 <td>
                   <span className={`status ${item.status}`}>{STATUS_LABEL[item.status] ?? item.status}</span>
@@ -186,6 +183,13 @@ export default function LibraryPanel({
                   >
                     {item.frames > 0 ? `已截 ${item.frames} 张` : "截取画面"}
                   </button>
+                  <button
+                    disabled={busy}
+                    onClick={() => onDeleteItem(item)}
+                    title="删除条目、字幕、笔记和已截画面；不删除本地源视频"
+                  >
+                    删除
+                  </button>
                   {taskText && (
                     <span
                       className={
@@ -202,7 +206,7 @@ export default function LibraryPanel({
           })}
           {items.length === 0 && (
             <tr>
-              <td colSpan={7} className="empty">
+              <td colSpan={6} className="empty">
                 {loading ? "加载中…" : "（空）先导入导出文件，或换个筛选条件"}
               </td>
             </tr>

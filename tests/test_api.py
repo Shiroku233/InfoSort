@@ -47,6 +47,41 @@ def test_import_preview_and_commit(work_dir: Path, bili_json: Path) -> None:
     assert listing.json()["count"] == 2
 
 
+def test_delete_item_removes_related_data(work_dir: Path, bili_json: Path) -> None:
+    from infosort.db import Db
+
+    client = _client(work_dir)
+    client.post("/api/import", json={"path": str(bili_json)})
+    item_id = client.get("/api/items").json()["items"][0]["id"]
+
+    db = Db(work_dir / "data" / "infosort.db")
+    db.set_text(item_id, "subtitle", "测试字幕")
+    db.conn.execute(
+        "INSERT INTO segments(item_id, seq, start_ms, end_ms, text) VALUES (?,?,?,?,?)",
+        (item_id, 0, 0, 1000, "测试字幕"),
+    )
+    db.save_note(item_id, "raw", "# 笔记", {})
+    db.set_media_path(item_id, str(work_dir / "source.mp4"))
+    db.index_item(item_id, "测试条目", "测试字幕")
+    db.conn.commit()
+    db.close()
+
+    response = client.delete(f"/api/items/{item_id}")
+    assert response.status_code == 200
+    assert response.json()["deleted"] is True
+    assert client.get(f"/api/items/{item_id}").status_code == 404
+    assert client.delete(f"/api/items/{item_id}").status_code == 404
+    assert client.get("/api/items").json()["count"] == 1
+
+    db = Db(work_dir / "data" / "infosort.db")
+    for table in ("texts", "segments", "media_files", "notes", "summaries", "items_fts"):
+        count = db.conn.execute(
+            f"SELECT COUNT(*) AS n FROM {table} WHERE item_id=?", (item_id,)
+        ).fetchone()["n"]
+        assert count == 0, table
+    db.close()
+
+
 def test_estimate_and_run_writes_md(work_dir: Path, bili_json: Path) -> None:
     client = _client(work_dir)
     client.post("/api/import", json={"path": str(bili_json)})

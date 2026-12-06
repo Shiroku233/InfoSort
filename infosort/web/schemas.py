@@ -49,7 +49,6 @@ class RawRequest(BaseModel):
     item_ids: list[str] = Field(min_length=1)
     style: StyleName = "standard"
     t1: bool = True
-    include_frames: bool = False
 
 
 class ProcessRequest(BaseModel):

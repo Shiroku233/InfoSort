@@ -331,6 +331,33 @@ class Db:
     def get_item(self, item_id: str) -> sqlite3.Row | None:
         return self.conn.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
 
+    def set_duration(self, item_id: str, seconds: int) -> None:
+        """补全缺失时长（BiliShelf 导出不含 duration，任务下载后可从媒体探测）。"""
+        if not seconds or seconds <= 0:
+            return
+        self.conn.execute(
+            "UPDATE items SET duration_sec=? WHERE id=? AND (duration_sec IS NULL OR duration_sec<=0)",
+            (int(seconds), item_id),
+        )
+        self.conn.commit()
+
+    def delete_item(self, item_id: str) -> bool:
+        """删除条目及其字幕/分段/笔记/摘要/媒体关联；不删除用户本地源视频。"""
+        row = self.get_item(item_id)
+        if row is None:
+            return False
+        collection_id = row["collection_id"]
+        with self.conn:
+            for table in ("texts", "segments", "media_files", "notes", "summaries", "items_fts"):
+                self.conn.execute(f"DELETE FROM {table} WHERE item_id=?", (item_id,))
+            self.conn.execute("DELETE FROM items WHERE id=?", (item_id,))
+            if collection_id:
+                self.conn.execute(
+                    "UPDATE collections SET item_count=MAX(0, item_count-1) WHERE id=?",
+                    (collection_id,),
+                )
+        return True
+
     def list_items(
         self,
         *,

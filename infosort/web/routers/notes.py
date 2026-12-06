@@ -47,7 +47,6 @@ def create_raw(
                 item,
                 style=request.style,
                 t1=request.t1,
-                include_frames=request.include_frames,
                 out_root=out_root,
             )
             results.append({"item_id": item["id"], "title": item["title"], **result["meta"]})

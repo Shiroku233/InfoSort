@@ -133,6 +133,12 @@ export function startFrames(itemId: string, count?: number) {
   });
 }
 
+export function deleteItem(itemId: string) {
+  return request<{ deleted: boolean; item_id: string }>(`/api/items/${encodeURIComponent(itemId)}`, {
+    method: "DELETE",
+  });
+}
+
 export function getTask(taskId: string) {
   return request<TaskInfo>(`/api/tasks/${taskId}`);
 }
@@ -174,7 +180,6 @@ export function generateRaw(payload: {
   item_ids: string[];
   style: Style;
   t1: boolean;
-  include_frames: boolean;
 }) {
   return request<{ items: RawItemMeta[]; errors: string[] }>("/api/raw", {
     method: "POST",
