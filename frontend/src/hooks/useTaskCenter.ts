@@ -69,8 +69,8 @@ export default function useTaskCenter({
       notify(
         "info",
         kind === "asr"
-          ? `开始给《${item.title}》补文字（后台）；可先去「运行」页，完成后会自动刷新。`
-          : `开始给《${item.title}》抽关键画面（后台）；可先去「运行」页，完成后会自动刷新。`,
+          ? `开始给《${item.title}》补文字（后台）；完成前这条暂时不能勾选运行。`
+          : `开始给《${item.title}》抽关键画面（后台）；完成前这条暂时不能勾选运行。`,
       );
     } catch (error) {
       showError(error);

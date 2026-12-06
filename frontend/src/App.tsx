@@ -188,6 +188,11 @@ export default function App() {
 
   async function handleGenerateRaw() {
     if (selectedIds.length === 0) return;
+    const busySelected = selectedIds.filter(isItemBusy);
+    if (busySelected.length > 0) {
+      notify("error", `有 ${busySelected.length} 条正在转写/截取画面，请等完成后再运行`);
+      return;
+    }
     setRunning(true);
     setRunErrors([]);
     setRawResults([]);
@@ -273,7 +278,13 @@ export default function App() {
     }
   }
 
+  function isItemBusy(id: string): boolean {
+    const taskId = taskCenter.itemTask[id];
+    return Boolean(taskId && taskCenter.tasks[taskId]?.status === "running");
+  }
+
   function toggle(id: string) {
+    if (isItemBusy(id)) return;
     setSelected((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
@@ -283,21 +294,13 @@ export default function App() {
   }
 
   function selectAllVisible() {
-    setSelected(new Set(items.map((item) => item.id)));
-  }
-
-  function runItem(id: string) {
-    setSelected((current) => {
-      const next = new Set(current);
-      next.add(id);
-      return next;
-    });
-    setTab("run");
+    setSelected(new Set(items.filter((item) => !isItemBusy(item.id)).map((item) => item.id)));
   }
 
   function toggleAllVisible() {
-    const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
-    setSelected(allSelected ? new Set() : new Set(items.map((item) => item.id)));
+    const selectable = items.filter((item) => !isItemBusy(item.id));
+    const allSelected = selectable.length > 0 && selectable.every((item) => selected.has(item.id));
+    setSelected(allSelected ? new Set() : new Set(selectable.map((item) => item.id)));
   }
 
   return (
@@ -333,8 +336,15 @@ export default function App() {
             onToggleAllVisible={toggleAllVisible}
             onToggle={toggle}
             onOpenItemReader={(item) => void readerChat.openItemReader(item)}
-            onMaterial={(kind, item) => void taskCenter.handleMaterial(kind, item)}
-            onRunItem={runItem}
+            onMaterial={(kind, item) => {
+              setSelected((current) => {
+                if (!current.has(item.id)) return current;
+                const next = new Set(current);
+                next.delete(item.id);
+                return next;
+              });
+              void taskCenter.handleMaterial(kind, item);
+            }}
             onGoRun={() => setTab("run")}
           />
         )}

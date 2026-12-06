@@ -23,7 +23,6 @@ interface LibraryPanelProps {
   onToggle: (id: string) => void;
   onOpenItemReader: (item: Item) => void;
   onMaterial: (kind: "asr" | "frames", item: Item) => void;
-  onRunItem: (id: string) => void;
   onGoRun: () => void;
 }
 
@@ -47,9 +46,13 @@ export default function LibraryPanel({
   onToggle,
   onOpenItemReader,
   onMaterial,
-  onRunItem,
   onGoRun,
 }: LibraryPanelProps) {
+  function selectable(item: Item): boolean {
+    const taskId = itemTask[item.id];
+    return !(taskId && tasks[taskId]?.status === "running");
+  }
+
   return (
     <section className="card">
       <div className="row">
@@ -105,7 +108,10 @@ export default function LibraryPanel({
             <th className="check">
               <input
                 type="checkbox"
-                checked={items.length > 0 && items.every((item) => selected.has(item.id))}
+                checked={
+                  items.some((item) => selectable(item)) &&
+                  items.filter((item) => selectable(item)).every((item) => selected.has(item.id))
+                }
                 onChange={onToggleAllVisible}
                 aria-label="全选当前列表"
               />
@@ -137,7 +143,13 @@ export default function LibraryPanel({
             return (
               <tr key={item.id} className={selected.has(item.id) ? "selected" : ""}>
                 <td className="check">
-                  <input type="checkbox" checked={selected.has(item.id)} onChange={() => onToggle(item.id)} />
+                  <input
+                    type="checkbox"
+                    checked={selected.has(item.id)}
+                    disabled={busy}
+                    onChange={() => onToggle(item.id)}
+                    title={busy ? "转写/截帧进行中，完成后再选择运行" : undefined}
+                  />
                 </td>
                 <td className="ellipsis" title={item.title}>
                   {item.title || "（无标题）"}
@@ -173,12 +185,6 @@ export default function LibraryPanel({
                     }
                   >
                     {item.frames > 0 ? `已截 ${item.frames} 张` : "截取画面"}
-                  </button>
-                  <button
-                    onClick={() => onRunItem(item.id)}
-                    title="选中这条并切到「运行」页（转写/截帧进行中也可以）"
-                  >
-                    去运行
                   </button>
                   {taskText && (
                     <span
