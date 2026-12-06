@@ -9,7 +9,7 @@
 **源码运行**：
 
 ```powershell
-git clone <仓库地址> InfoSort; 
+git clone https://github.com/shiroku233/InfoSort.git InfoSort; 
 cd InfoSort; 
 .\quickstart.bat
 ```
