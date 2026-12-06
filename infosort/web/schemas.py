@@ -42,7 +42,7 @@ class AsrTaskRequest(BaseModel):
 
 class FramesTaskRequest(BaseModel):
     item_id: str
-    count: int = Field(default=4, ge=2, le=12)
+    count: int | None = Field(default=None, ge=0, le=12)
 
 
 class RawRequest(BaseModel):

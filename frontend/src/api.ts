@@ -126,10 +126,10 @@ export function startAsr(itemId: string, force = false) {
   });
 }
 
-export function startFrames(itemId: string, count = 4) {
+export function startFrames(itemId: string, count?: number) {
   return request<TaskInfo>("/api/tasks/frames", {
     method: "POST",
-    body: JSON.stringify({ item_id: itemId, count }),
+    body: JSON.stringify(count ? { item_id: itemId, count } : { item_id: itemId }),
   });
 }
 

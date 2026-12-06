@@ -63,12 +63,14 @@ export default function useTaskCenter({
 
   async function handleMaterial(kind: "asr" | "frames", item: Item) {
     try {
-      const task = kind === "asr" ? await api.startAsr(item.id) : await api.startFrames(item.id, 4);
+      const task = kind === "asr" ? await api.startAsr(item.id) : await api.startFrames(item.id);
       setTasks((current) => ({ ...current, [task.id]: task }));
       setItemTask((current) => ({ ...current, [item.id]: task.id }));
       notify(
         "info",
-        kind === "asr" ? `开始给《${item.title}》补文字（后台）…` : `开始给《${item.title}》抽关键画面（后台）…`,
+        kind === "asr"
+          ? `开始给《${item.title}》补文字（后台）；可先去「运行」页，完成后会自动刷新。`
+          : `开始给《${item.title}》抽关键画面（后台）；可先去「运行」页，完成后会自动刷新。`,
       );
     } catch (error) {
       showError(error);

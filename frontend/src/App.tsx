@@ -286,6 +286,15 @@ export default function App() {
     setSelected(new Set(items.map((item) => item.id)));
   }
 
+  function runItem(id: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      next.add(id);
+      return next;
+    });
+    setTab("run");
+  }
+
   function toggleAllVisible() {
     const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
     setSelected(allSelected ? new Set() : new Set(items.map((item) => item.id)));
@@ -325,6 +334,7 @@ export default function App() {
             onToggle={toggle}
             onOpenItemReader={(item) => void readerChat.openItemReader(item)}
             onMaterial={(kind, item) => void taskCenter.handleMaterial(kind, item)}
+            onRunItem={runItem}
             onGoRun={() => setTab("run")}
           />
         )}

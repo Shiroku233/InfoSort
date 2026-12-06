@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -10,6 +11,12 @@ from .config import db_path, output_dir
 from .db import Db
 
 MAX_MEDIA_SECONDS = 90 * 60
+
+# 字幕里更像“值得截图”的线索：转折、结论、步骤、数字
+_FRAME_CUE = re.compile(
+    r"因此|所以|但是|不过|关键是|核心|重点|总结|综上|总之|第一|第二|第三|首先|其次|"
+    r"最后|建议|注意|意味着|本质上|问题在于|方法|步骤|结论"
+)
 
 
 def _ensure_duration(seconds: int) -> None:
@@ -62,17 +69,55 @@ def _probe_duration(video: Path) -> int:
         return 0
 
 
+def frame_count_for_duration(seconds: int) -> int:
+    """按视频时长分配截图数量：约每 5 分钟 1 张，至少 3 张、最多 8 张。"""
+    minutes = max(1, int(seconds or 0) // 60)
+    return max(3, min(8, 2 + minutes // 5))
+
+
+def _frame_score(segment: dict) -> float:
+    text = str(segment.get("text") or "")
+    score = 1.0 + 2.0 * len(_FRAME_CUE.findall(text))
+    if re.search(r"\d", text):
+        score += 1.0
+    score += min(len(text), 80) / 80
+    return score
+
+
 def frame_timestamps(segments: list[dict], duration: int, count: int) -> list[int]:
-    """优先用字幕时间点；没有字幕就按时长均匀取点。"""
+    """选截图时间点。
+
+    不是视觉关键帧检测：有字幕时，把时间轴均分成 count 个窗口，每个窗口优先选
+    含转折/结论/步骤/数字的句子；没有字幕只能按时间均匀取点。
+    """
     count = max(2, min(int(count), 12))
     if segments:
         duration = duration or (segments[-1]["end_ms"] or segments[-1]["start_ms"]) // 1000
+        if duration <= 0:
+            return []
         stamps: list[int] = []
         for index in range(count):
-            target = int(duration * ((index + 0.5) / count))
-            nearest = min(segments, key=lambda seg: abs((seg["start_ms"] or 0) // 1000 - target))
-            stamps.append((nearest["start_ms"] or 0) // 1000)
-        return stamps
+            start = duration * index / count
+            end = duration * (index + 1) / count
+            center = (start + end) / 2
+            window = [seg for seg in segments if start <= (seg.get("start_ms") or 0) / 1000 < end]
+            pool = window or segments
+            best = max(
+                pool,
+                key=lambda seg: (
+                    _frame_score(seg),
+                    -abs((seg.get("start_ms") or 0) / 1000 - center),
+                ),
+            )
+            stamps.append(max(0, int((best.get("start_ms") or 0) // 1000)))
+        if len(set(stamps)) < count:
+            for index in range(count):
+                candidate = max(0, int(duration * ((index + 0.5) / count)))
+                if candidate not in stamps:
+                    stamps.append(candidate)
+                if len(set(stamps)) >= count:
+                    break
+        return sorted(set(stamps))[:count]
     if duration <= 0:
         return []
     return [max(0, int(duration * ((index + 0.5) / count))) for index in range(count)]
@@ -161,12 +206,15 @@ def transcribe_item(
 def extract_frames(
     root: Path,
     item_id: str,
-    count: int = 4,
+    count: int | None = None,
     *,
     keep_video: bool = False,
     out_root: Path | None = None,
 ) -> dict:
-    """低清下载视频 → 在字幕时间点抽帧 → 写到 output/assets/<短id>/。"""
+    """低清下载视频 → 选时间点抽帧 → 写到 output/assets/<短id>/。
+
+    count=None/0 时按视频时长自动决定张数（3–8 张）。
+    """
     db = Db(db_path(root))
     video: Path | None = None
     local_video = False
@@ -214,7 +262,8 @@ def extract_frames(
     if not duration:
         duration = _probe_duration(video)
     _ensure_duration(duration)
-    timestamps = frame_timestamps(segments, duration, count)
+    planned = frame_count_for_duration(duration) if not count else int(count)
+    timestamps = frame_timestamps(segments, duration, planned)
     if not timestamps:
         if not local_video:
             video.unlink(missing_ok=True)
@@ -247,4 +296,4 @@ def extract_frames(
             written += 1
     if not keep_video and not local_video:
         video.unlink(missing_ok=True)
-    return {"item_id": item_id, "frames": written, "dir": str(assets)}
+    return {"item_id": item_id, "frames": written, "planned": planned, "dir": str(assets)}

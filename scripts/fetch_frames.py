@@ -1,9 +1,10 @@
 """为一条视频抽取关键画面，供笔记引用。
 
-前提：该条目已有字幕（分段）；会临时下载最低画质视频，抽完即删。
+前提：条目有视频地址或本地文件；有字幕时按字幕线索选点，没有字幕则按时长均匀取点。
+会临时下载低清视频，抽完即删。
 
 用法：
-    uv run python scripts/fetch_frames.py --item 92ysz0n1 --count 4
+    uv run python scripts/fetch_frames.py --item 92ysz0n1
     uv run python scripts/fetch_frames.py --item 92ysz0n1 --count 6 --keep-video
 
 生成到 <数据目录>/output/assets/<短id>/shot-<秒>.jpg；
@@ -28,7 +29,7 @@ from infosort.db import Db
 def main() -> int:
     parser = argparse.ArgumentParser(description="为条目抽关键画面")
     parser.add_argument("--item", required=True, help="条目 id 或短后缀")
-    parser.add_argument("--count", type=int, default=6)
+    parser.add_argument("--count", type=int, default=0, help="0=按视频时长自动（3–8 张）")
     parser.add_argument("--data-root")
     parser.add_argument("--out-root", help="默认 <数据目录>/output")
     parser.add_argument("--keep-video", action="store_true")
@@ -44,7 +45,7 @@ def main() -> int:
             raise SystemExit(f"找不到唯一条目：{args.item}")
         item = rows[0]
         if not db.get_segments(item["id"]):
-            raise SystemExit("该条目还没有字幕：先补文字（infosort asr 或 scripts/asr_library.py）")
+            print("没有字幕：本次会按视频时长均匀取点。")
     finally:
         db.close()
 
@@ -52,11 +53,11 @@ def main() -> int:
     result = media.extract_frames(
         root,
         item["id"],
-        args.count,
+        args.count or None,
         keep_video=args.keep_video,
         out_root=out_root,
     )
-    print(f"完成：{result['frames']} 张画面 → {result['dir']}")
+    print(f"完成：{result['frames']}/{result.get('planned', '?')} 张画面 → {result['dir']}")
     print("重新运行 summarize，笔记会自动带上「关键画面」。")
     return 0
 

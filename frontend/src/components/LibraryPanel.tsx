@@ -23,6 +23,7 @@ interface LibraryPanelProps {
   onToggle: (id: string) => void;
   onOpenItemReader: (item: Item) => void;
   onMaterial: (kind: "asr" | "frames", item: Item) => void;
+  onRunItem: (id: string) => void;
   onGoRun: () => void;
 }
 
@@ -46,6 +47,7 @@ export default function LibraryPanel({
   onToggle,
   onOpenItemReader,
   onMaterial,
+  onRunItem,
   onGoRun,
 }: LibraryPanelProps) {
   return (
@@ -167,10 +169,16 @@ export default function LibraryPanel({
                     title={
                       tooLong
                         ? "超过 90 分钟，按边界不处理"
-                        : "无需字幕：下载低清视频抽 4 张关键画面；生成时插入原文段落"
+                        : "按视频时长自动选 3–8 个时间点截图；有字幕时优先转折/结论/数字句"
                     }
                   >
                     {item.frames > 0 ? `已截 ${item.frames} 张` : "截取画面"}
+                  </button>
+                  <button
+                    onClick={() => onRunItem(item.id)}
+                    title="选中这条并切到「运行」页（转写/截帧进行中也可以）"
+                  >
+                    去运行
                   </button>
                   {taskText && (
                     <span

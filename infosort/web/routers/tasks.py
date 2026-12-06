@@ -43,7 +43,7 @@ def start_frames(
     return tasks.submit(
         "frames",
         request.item_id,
-        lambda: media.extract_frames(root, request.item_id, request.count),
+        lambda: media.extract_frames(root, request.item_id, request.count or None),
         title=row["title"] or "",
     )
 
