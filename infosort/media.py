@@ -266,7 +266,8 @@ def extract_frames(
         duration = _probe_duration(video)
     _ensure_duration(duration)
     if duration:
-        db.set_duration(item_id, duration)
+        with Db(db_path(root)) as updater:
+            updater.set_duration(item_id, duration)
     planned = frame_count_for_duration(duration) if not count else int(count)
     timestamps = frame_timestamps(segments, duration, planned)
     if not timestamps:
