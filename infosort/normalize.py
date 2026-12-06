@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 
+from .ids import new_ulid, source_ref
 from .importers.base import ImportedItem
 from .text import detect_platform, native_id_from_url, normalize_url, sanitize_filename
 from .timeutil import parse_datetime, utc_now_iso
@@ -36,11 +37,13 @@ def build_item(imported: ImportedItem, imported_at: str | None = None) -> dict:
         # 只有简介/什么都没有：缺字幕或正文
         status = "needs_text"
 
-    content_hash = hashlib.sha256(imported.content.encode("utf-8")).hexdigest() if imported.content else ""
+    content_hash = (
+        hashlib.sha256(imported.content.encode("utf-8")).hexdigest() if imported.content else ""
+    )
 
     return {
-        "id": _ulid(),
-        "source_ref": f"{platform}:{kind}:{native}",
+        "id": new_ulid(),
+        "source_ref": source_ref(platform, kind, native),
         "platform": platform,
         "platform_item_id": native,
         "kind": kind,
@@ -56,12 +59,6 @@ def build_item(imported: ImportedItem, imported_at: str | None = None) -> dict:
         "status": status,
         "missing_fields": missing,
     }
-
-
-def _ulid() -> str:
-    from .ids import new_ulid
-
-    return new_ulid()
 
 
 def _clean_title(title: str) -> str:

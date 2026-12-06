@@ -24,7 +24,9 @@ def _to_ms(match: re.Match[str]) -> int:
 
 def _clean(text: str) -> str:
     text = _TAG.sub("", text)
-    text = text.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+    text = (
+        text.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+    )
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -42,8 +44,12 @@ def parse_vtt(text: str) -> list[Segment]:
         times = _CUE_TIME.findall(timing)
         if len(times) < 2:
             continue
-        start = _to_ms(_CUE_TIME.search(timing))
-        end = _to_ms(_CUE_TIME.search(timing, timing.index("-->")))
+        start_match = _CUE_TIME.search(timing)
+        end_match = _CUE_TIME.search(timing, timing.index("-->"))
+        if start_match is None or end_match is None:
+            continue
+        start = _to_ms(start_match)
+        end = _to_ms(end_match)
         idx = lines.index(timing)
         body = _clean(" ".join(lines[idx + 1 :]))
         if not body or body == previous:
@@ -64,8 +70,10 @@ def parse_srt(text: str) -> list[Segment]:
         timing = next((ln for ln in lines if "-->" in ln), None)
         if not timing:
             continue
-        start = _to_ms(_CUE_TIME.search(timing)) if _CUE_TIME.search(timing) else 0
-        end = _to_ms(_CUE_TIME.search(timing, timing.index("-->"))) if "-->" in timing else start
+        start_match = _CUE_TIME.search(timing)
+        end_match = _CUE_TIME.search(timing, timing.index("-->"))
+        start = _to_ms(start_match) if start_match else 0
+        end = _to_ms(end_match) if end_match else start
         idx = lines.index(timing)
         body = _clean(" ".join(lines[idx + 1 :]))
         if not body or body == previous:

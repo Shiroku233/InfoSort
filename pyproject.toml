@@ -2,6 +2,7 @@
 name = "infosort"
 version = "0.1.0"
 description = "把已收藏的视频/文章，变成可编辑、可检索、可引用的 Markdown 摘要"
+readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.115",
@@ -42,9 +43,15 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B"]
 # FastAPI 的 Depends() 必须写在参数默认值里，这条规则对本地单用户 API 不适用
 ignore = ["B008"]
 
+[tool.ruff.lint.per-file-ignores]
+# 运行辅助脚本先把仓库根塞进 sys.path，import 必须在其后
+"scripts/*.py" = ["E402"]
+
 [tool.mypy]
 python_version = "3.12"
+files = ["infosort"]
 ignore_missing_imports = true

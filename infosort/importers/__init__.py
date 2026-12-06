@@ -25,7 +25,9 @@ def _load_dir(folder: Path) -> ImportResult:
     merged = ImportResult(source_tool="mixed")
     handled = 0
     video_files = [
-        f for f in folder.rglob("*") if f.is_file() and f.suffix.lower() in local_video.VIDEO_SUFFIXES
+        f
+        for f in folder.rglob("*")
+        if f.is_file() and f.suffix.lower() in local_video.VIDEO_SUFFIXES
     ]
     has_ytdlp = any(folder.rglob("*.info.json"))
     if has_ytdlp:

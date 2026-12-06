@@ -8,8 +8,8 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from infosort import external_ai
-from infosort.api import create_app
 from infosort.db import Db
+from infosort.web import create_app
 
 
 def _client(work_dir: Path) -> TestClient:
@@ -37,9 +37,7 @@ def test_raw_notes_export(work_dir: Path, bili_json: Path) -> None:
     assert "raw" in notes
     assert notes["raw"]["content"].startswith("---")
 
-    exported = client.post(
-        f"/api/notes/{item['id']}/export", json={"kind": "raw"}
-    )
+    exported = client.post(f"/api/notes/{item['id']}/export", json={"kind": "raw"})
     assert exported.status_code == 200
     assert Path(exported.json()["path"]).exists()
 
@@ -74,9 +72,7 @@ def test_download_note_and_zip(work_dir: Path, bili_json: Path) -> None:
     client = _client(work_dir)
     assert client.post("/api/import", json={"path": str(bili_json)}).status_code == 200
     item = _ready_item(client)
-    client.post(
-        "/api/raw", json={"item_ids": [item["id"]], "style": "standard", "t1": False}
-    )
+    client.post("/api/raw", json={"item_ids": [item["id"]], "style": "standard", "t1": False})
     single = client.get(f"/api/notes/{item['id']}/download?kind=raw")
     assert single.status_code == 200
     assert "attachment" in single.headers["content-disposition"]
@@ -102,9 +98,7 @@ def test_chat_answers_with_note(work_dir: Path, bili_json: Path, monkeypatch) ->
     client = _client(work_dir)
     assert client.post("/api/import", json={"path": str(bili_json)}).status_code == 200
     item = _ready_item(client)
-    client.post(
-        "/api/raw", json={"item_ids": [item["id"]], "style": "standard", "t1": False}
-    )
+    client.post("/api/raw", json={"item_ids": [item["id"]], "style": "standard", "t1": False})
     client.put(
         "/api/ai/settings",
         json={"base_url": "https://example.com/v1", "model": "m", "api_key": "k"},
@@ -136,9 +130,7 @@ def test_ai_settings_roundtrip(work_dir: Path) -> None:
     assert saved["base_url"] == "https://example.com/v1"
     assert saved["has_key"] is True
 
-    bad = client.put(
-        "/api/ai/settings", json={"base_url": "example.com", "model": "x"}
-    )
+    bad = client.put("/api/ai/settings", json={"base_url": "example.com", "model": "x"})
     assert bad.status_code == 400
 
 
@@ -154,11 +146,7 @@ class _FakeResponse:
         return None
 
     def json(self) -> dict:
-        return {
-            "choices": [
-                {"message": {"content": self._content}, "finish_reason": self._finish}
-            ]
-        }
+        return {"choices": [{"message": {"content": self._content}, "finish_reason": self._finish}]}
 
 
 def test_prompt_switches_for_articles() -> None:

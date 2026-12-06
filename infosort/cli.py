@@ -1,5 +1,4 @@
 """命令行：导入 → 库/搜索 → 估算/拦截 → 生成 md；另含本地 Web 服务入口。
-
 用法：
     uv run python -m infosort import .demo/samples
     uv run python -m infosort list
@@ -11,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -54,7 +54,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="infosort", description="把收藏变成可编辑的 Markdown 摘要")
+    parser = argparse.ArgumentParser(
+        prog="infosort", description="把收藏变成可编辑的 Markdown 摘要"
+    )
     parser.add_argument("--version", action="version", version=f"infosort {__version__}")
     parser.add_argument("--data-root", help="数据目录（默认 %LOCALAPPDATA%/InfoSort）")
     parser.add_argument("--db", help="直接指定 infosort.db 路径")
@@ -87,7 +89,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_sum.add_argument("--style", choices=["brief", "standard", "digest"], default="standard")
     p_sum.add_argument("--theme", help="digest 标题（默认按收藏夹/筛选自动生成）")
     p_sum.add_argument("--out", help="输出目录（默认 数据目录/output）")
-    p_sum.add_argument("--t1", action="store_true", help="启用 T1（暂未接入，仅计数/降级）")
+    p_sum.add_argument(
+        "--t1", action="store_true", help="同时用本地 Ollama 提炼（不可用自动降级 T0）"
+    )
     p_sum.add_argument("--yes", action="store_true", help="超限二次确认")
     p_sum.add_argument("--dry-run", action="store_true", help="只估算，不执行")
     p_sum.add_argument("--limit", type=int, default=100, help="选择上限（仍受 20 条策略限制）")
@@ -172,8 +176,12 @@ def _cmd_show(args: argparse.Namespace) -> int:
             print(f"找不到条目：{args.id}")
             return 1
         text = db.get_text(item["id"])
-        print(f"{item['title']}\n  id: {item['id']}  platform: {item['platform']}  status: {item['status']}")
-        print(f"  url: {item['url']}\n  author: {item['author'] or '-'}  duration: {human_duration(item['duration_sec'])}")
+        print(
+            f"{item['title']}\n  id: {item['id']}  platform: {item['platform']}  status: {item['status']}"
+        )
+        print(
+            f"  url: {item['url']}\n  author: {item['author'] or '-'}  duration: {human_duration(item['duration_sec'])}"
+        )
         if item["missing_fields"]:
             print(f"  missing: {item['missing_fields']}")
         preview = (text["text"] if text else "")[:300]
@@ -335,7 +343,7 @@ def _cmd_asr(args: argparse.Namespace) -> int:
 def _cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
-    from .api import create_app
+    from .web import create_app
 
     app = create_app(_root(args))
     print(f"InfoSort 本地服务：http://{args.host}:{args.port}  （数据目录 {_root(args)}）")
@@ -344,9 +352,9 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
 
 # -- 选择 / 读取 -----------------------------------------------------------
-def _select(db: Db, args: argparse.Namespace) -> list:
+def _select(db: Db, args: argparse.Namespace) -> list[sqlite3.Row]:
     if args.ids:
-        found = []
+        found: list[sqlite3.Row] = []
         for token in args.ids:
             item = _resolve(db, token)
             if item is None:
@@ -363,7 +371,7 @@ def _select(db: Db, args: argparse.Namespace) -> list:
     raise SystemExit("需要 --ids、--collection、--query 或 --status 之一来选择范围")
 
 
-def _resolve(db: Db, token: str) -> object | None:
+def _resolve(db: Db, token: str) -> sqlite3.Row | None:
     item = db.get_item(token)
     if item is not None:
         return item
@@ -385,7 +393,7 @@ def _open_db(args: argparse.Namespace) -> Db:
 
 
 # -- 输出 ------------------------------------------------------------------
-def _print_items(rows: list) -> None:
+def _print_items(rows: list[sqlite3.Row]) -> None:
     if not rows:
         print("（空）")
         return

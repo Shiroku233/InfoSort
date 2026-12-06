@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -34,16 +33,15 @@ if str(ROOT) not in sys.path:
 
 
 def find_ytdlp() -> str:
-    for candidate in (
-        Path(r"E:\DevTools\Build\uv\bin\yt-dlp.exe"),
-        Path(sys.executable).parent / "yt-dlp.exe",
-    ):
-        if candidate.exists():
-            return str(candidate)
-    found = shutil.which("yt-dlp")
-    if found:
-        return found
-    raise SystemExit("找不到 yt-dlp：先按 docs/11 安装（E:\\DevTools\\Build\\uv\\bin\\yt-dlp.exe）")
+    from infosort import toolpaths
+
+    found = toolpaths.ytdlp()
+    if not found:
+        raise SystemExit(
+            "找不到 yt-dlp：winget install yt-dlp.yt-dlp，"
+            "或用环境变量 INFOSORT_YTDLP 指向 yt-dlp.exe"
+        )
+    return found
 
 
 def urls_from_bilishelf(path: str) -> list[str]:

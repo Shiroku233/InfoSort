@@ -120,9 +120,7 @@ def expand(
     article = kind in {"article", "web"} or platform in {"zhihu", "xhs"}
     url = _endpoint(base_url)
     user = (
-        f"标题：{title}\n\n"
-        f"本地提纲：\n{raw_markdown[:12000]}\n\n"
-        f"原文段落：\n{transcript[:12000]}"
+        f"标题：{title}\n\n本地提纲：\n{raw_markdown[:12000]}\n\n原文段落：\n{transcript[:12000]}"
     )
     messages: list[dict] = [
         {"role": "system", "content": _load_prompt(article)},

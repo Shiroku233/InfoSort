@@ -18,17 +18,13 @@ def test_parse_vtt_with_timestamps() -> None:
 
 def test_parse_vtt_drops_duplicate_lines() -> None:
     text = (
-        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n同一句\n\n"
-        "00:00:02.000 --> 00:00:03.000\n同一句\n"
+        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n同一句\n\n00:00:02.000 --> 00:00:03.000\n同一句\n"
     )
     assert len(parse_vtt(text)) == 1
 
 
 def test_parse_srt() -> None:
-    text = (
-        "1\n00:00:01,000 --> 00:00:02,500\n第一句\n\n"
-        "2\n00:00:02,500 --> 00:00:04,000\n第二句\n"
-    )
+    text = "1\n00:00:01,000 --> 00:00:02,500\n第一句\n\n2\n00:00:02,500 --> 00:00:04,000\n第二句\n"
     segments = parse_srt(text)
     assert len(segments) == 2
     assert segments[0].start_ms == 1000

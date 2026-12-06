@@ -125,17 +125,25 @@ def execute_run(
     try:
         if style == "digest":
             written.append(
-                _write_digest(db, items, style=style, out_root=Path(out_root),
-                              theme=theme, run_id=run_id)
+                _write_digest(
+                    db, items, style=style, out_root=Path(out_root), theme=theme, run_id=run_id
+                )
             )
         else:
             texts = load_texts(db, items)
             for item in items:
                 written.append(
-                    _write_single(db, item, texts[item["id"]], style=style,
-                                  out_root=Path(out_root), run_id=run_id,
-                                  t1_available=t1_available, stats=stats,
-                                  max_calls=policy.max_llm_calls_per_item)
+                    _write_single(
+                        db,
+                        item,
+                        texts[item["id"]],
+                        style=style,
+                        out_root=Path(out_root),
+                        run_id=run_id,
+                        t1_available=t1_available,
+                        stats=stats,
+                        max_calls=policy.max_llm_calls_per_item,
+                    )
                 )
     except Exception as exc:
         logger.warning("run.failed run_id=%s error=%s", run_id, safe(str(exc)))
@@ -187,9 +195,7 @@ def _write_single(
     model = "none"
     if t1_available and text.strip():
         try:
-            outcome = t1_service.analyze(
-                item["title"], text, segments, style, max_calls=max_calls
-            )
+            outcome = t1_service.analyze(item["title"], text, segments, style, max_calls=max_calls)
             summary = outcome.result
             model = t1_model()
             stats["t1_used"] += 1
@@ -288,7 +294,9 @@ def _write_digest(
     run_id: str,
 ) -> Path:
     entries = [
-        DigestEntry(item, summarize(item["title"], _text_of(db, item["id"]), load_segments(db, item["id"])))
+        DigestEntry(
+            item, summarize(item["title"], _text_of(db, item["id"]), load_segments(db, item["id"]))
+        )
         for item in items
     ]
     theme = theme or auto_theme(platform=common_platform(items))
@@ -340,9 +348,7 @@ def build_raw(
     fallback = False
     if t1:
         try:
-            outcome = t1_service.analyze(
-                item["title"], text, segments, style, max_calls=max_calls
-            )
+            outcome = t1_service.analyze(item["title"], text, segments, style, max_calls=max_calls)
             summary = outcome.result
             model = t1_model()
             calls = outcome.calls
@@ -390,7 +396,8 @@ def process_note(
     if include_transcript:
         text = _text_of(db, item_id)
         transcript = "\n\n".join(
-            paragraph["text"] for paragraph in _transcript_paragraphs(load_segments(db, item_id), text)
+            paragraph["text"]
+            for paragraph in _transcript_paragraphs(load_segments(db, item_id), text)
         )
     cfg = external_ai.config(db)
     markdown = external_ai.expand(

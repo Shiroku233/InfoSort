@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from infosort.api import create_app
+from infosort.web import create_app
 
 
 def _client(work_dir: Path) -> TestClient:
@@ -110,9 +110,7 @@ def test_import_selected_subset(work_dir: Path, bili_json: Path) -> None:
     items = preview["items"]
     assert items and "index" in items[0]
     selected = [items[0]["index"]]
-    response = client.post(
-        "/api/import", json={"path": str(bili_json), "selected": selected}
-    )
+    response = client.post("/api/import", json={"path": str(bili_json), "selected": selected})
     assert response.status_code == 200
     assert response.json()["created"] == 1
     assert len(client.get("/api/items").json()["items"]) == 1
@@ -122,3 +120,55 @@ def test_missing_item_returns_404(work_dir: Path) -> None:
     client = _client(work_dir)
     assert client.get("/api/items/nope").status_code == 404
     assert client.post("/api/runs", json={"item_ids": ["nope"]}).status_code == 404
+
+
+def test_setup_reports_checked_at(work_dir: Path, monkeypatch) -> None:
+    """「重新检测」必须有可展示的时间戳；Ollama 未连接时也要给出明确状态。"""
+    from infosort import setup_check
+
+    tools = {
+        "yt_dlp": {"found": False, "path": "", "version": ""},
+        "ffmpeg": {"found": False, "path": "", "version": ""},
+        "ffprobe": {"found": False, "path": "", "version": ""},
+        "hints": {},
+    }
+    monkeypatch.setattr(setup_check, "tools_status", lambda: tools)
+    monkeypatch.setattr(setup_check, "_chrome", lambda: "")
+    monkeypatch.setattr(setup_check, "_ollama", lambda: (False, "未连接 Ollama", [], False))
+    monkeypatch.setattr(setup_check, "asr_model", lambda: "medium")
+    monkeypatch.setattr(setup_check, "asr_dir", lambda: work_dir / "models")
+
+    body = _client(work_dir).get("/api/setup").json()
+    assert body["checked_at"]
+    assert body["ollama_models"] == []
+    ollama = next(item for item in body["items"] if item["key"] == "ollama")
+    assert ollama["ok"] is False
+    assert "Ollama" in ollama["detail"]
+
+
+def test_install_component_validates_and_returns_task(work_dir: Path, monkeypatch) -> None:
+    from infosort import installer
+
+    client = _client(work_dir)
+    assert client.post("/api/setup/install", json={"component": "nope"}).status_code == 422
+
+    monkeypatch.setattr(
+        installer,
+        "start",
+        lambda component: {"id": "task-1", "component": component, "status": "running"},
+    )
+    response = client.post("/api/setup/install", json={"component": "yt-dlp"})
+    assert response.status_code == 200
+    assert response.json()["component"] == "yt-dlp"
+
+
+def test_install_component_busy_returns_409(work_dir: Path, monkeypatch) -> None:
+    from infosort import installer
+
+    def busy(component: str) -> dict:
+        raise installer.InstallError("已有安装任务在进行，请等它完成")
+
+    monkeypatch.setattr(installer, "start", busy)
+    response = _client(work_dir).post("/api/setup/install", json={"component": "yt-dlp"})
+    assert response.status_code == 409
+    assert "已有安装任务" in response.json()["detail"]

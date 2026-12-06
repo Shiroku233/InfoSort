@@ -149,9 +149,7 @@ def build_map_prompt(title: str, lines: list[str], index: int, total: int) -> st
 
 
 def build_outline_prompt(title: str, lines: list[tuple[int | None, str]]) -> str:
-    body = "\n".join(
-        f"[{_clock(ts)}] {text}" if ts is not None else text for ts, text in lines
-    )
+    body = "\n".join(f"[{_clock(ts)}] {text}" if ts is not None else text for ts, text in lines)
     return (
         "下面是一条视频的完整字幕（带时间戳）。请像做阅读理解题一样，按主题整理关键信息，"
         "目标是读者不用看原片也能掌握内容。\n"
@@ -205,11 +203,6 @@ def build_reduce_prompt(title: str, summaries: list[str], points: list[Point]) -
         f"分块概括：\n{summary_text}\n"
         f"候选信息句：\n{point_text}"
     )
-
-
-def build_prompt(result: T0Result, title: str, style: str) -> str:  # 兼容旧接口
-    points = "\n".join(f"[{index}] {point.text}" for index, point in enumerate(result.points))
-    return f"标题：{title}\n一句话：{result.one_liner}\n要点：\n{points}\n风格：{style}"
 
 
 # -- Ollama ----------------------------------------------------------------
@@ -381,8 +374,10 @@ def _add_missing(result: T0Result, merged: list[Point]) -> T0Result:
             if not stamps:
                 continue
             low, high = min(stamps), max(stamps)
-            distance = 0 if low <= point.ts_ms <= high else min(
-                abs(point.ts_ms - low), abs(point.ts_ms - high)
+            distance = (
+                0
+                if low <= point.ts_ms <= high
+                else min(abs(point.ts_ms - low), abs(point.ts_ms - high))
             )
             if distance < best_distance:
                 best_distance, best_index = distance, index
@@ -423,15 +418,6 @@ def _ensure_depth(result: T0Result, map_sections: list[Section], merged: list[Po
     steps.sort(key=lambda step: (step.ts_ms is None, step.ts_ms or 0))
     facts.sort(key=lambda fact: (fact.ts_ms is None, fact.ts_ms or 0))
     return replace(result, steps=steps, sections=steps, points=facts)
-
-
-def _too_similar(text: str, others: list[str]) -> bool:
-    for other in others:
-        if _similar(text, other):
-            return True
-        if len(text) >= 8 and (text in other or other in text):
-            return True
-    return False
 
 
 def _match_ts(text: str, candidates: list[Point]) -> int | None:

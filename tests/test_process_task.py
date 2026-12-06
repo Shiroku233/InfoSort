@@ -8,12 +8,10 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from infosort import external_ai
-from infosort.api import create_app
+from infosort.web import create_app
 
 
-def test_process_task_opens_own_db(
-    work_dir: Path, bili_json: Path, monkeypatch
-) -> None:
+def test_process_task_opens_own_db(work_dir: Path, bili_json: Path, monkeypatch) -> None:
     monkeypatch.setattr(
         external_ai,
         "expand",
@@ -23,10 +21,13 @@ def test_process_task_opens_own_db(
     assert client.post("/api/import", json={"path": str(bili_json)}).status_code == 200
     items = client.get("/api/items").json()["items"]
     item = next(row for row in items if row["chars"] > 0)
-    assert client.post(
-        "/api/raw",
-        json={"item_ids": [item["id"]], "style": "standard", "t1": False},
-    ).status_code == 200
+    assert (
+        client.post(
+            "/api/raw",
+            json={"item_ids": [item["id"]], "style": "standard", "t1": False},
+        ).status_code
+        == 200
+    )
     client.put(
         "/api/ai/settings",
         json={"base_url": "https://example.com/v1", "model": "m", "api_key": "k"},

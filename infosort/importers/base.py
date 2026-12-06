@@ -27,7 +27,9 @@ class ImportedItem:
     source_tool: str = ""
     media_path: str = ""
 
-    def with_content(self, content: str, content_type: str, lang: str | None = None) -> ImportedItem:
+    def with_content(
+        self, content: str, content_type: str, lang: str | None = None
+    ) -> ImportedItem:
         self.content = content
         self.content_type = content_type if content else "none"
         self.lang = lang

@@ -31,8 +31,6 @@ _PLATFORM_HOSTS = {
     "douyin": ("douyin.com", "iesdouyin.com"),
 }
 
-CHUNK_CHARS_DEFAULT = 4000
-
 _SENT_SPLIT = re.compile(r"(?<=[。！？!?；;])\s*|\n+")
 _MD_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+.*$", re.MULTILINE)
 _MD_FENCE = re.compile(r"```.*?```", re.DOTALL)
@@ -65,11 +63,13 @@ def normalize_url(url: str | None) -> str:
     parts = urlsplit(url)
     if parts.scheme.lower() not in {"http", "https"} or not parts.netloc:
         return ""
-    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not is_tracking_param(k)]
+    query = [
+        (k, v)
+        for k, v in parse_qsl(parts.query, keep_blank_values=True)
+        if not is_tracking_param(k)
+    ]
     path = parts.path.rstrip("/") or "/"
-    return urlunsplit(
-        (parts.scheme.lower(), parts.netloc.lower(), path, urlencode(query), "")
-    )
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, urlencode(query), ""))
 
 
 def timestamp_url(url: str, seconds: int) -> str:
@@ -181,36 +181,6 @@ def strip_markdown(text: str) -> str:
     text = _MD_QUOTE.sub("", text)
     text = _MD_LIST.sub("", text)
     return "\n".join(line.strip() for line in text.splitlines() if line.strip())
-
-
-def chunk_text(text: str, size: int = CHUNK_CHARS_DEFAULT) -> list[str]:
-    """按段落优先切成不超过 size 的块；超长段落硬切。"""
-    text = (text or "").strip()
-    if not text:
-        return []
-    if len(text) <= size:
-        return [text]
-    chunks: list[str] = []
-    buf = ""
-    for para in re.split(r"\n\s*\n", text):
-        para = para.strip()
-        if not para:
-            continue
-        if len(para) > size:
-            if buf:
-                chunks.append(buf)
-                buf = ""
-            for i in range(0, len(para), size):
-                chunks.append(para[i : i + size])
-            continue
-        if len(buf) + len(para) + 2 > size:
-            chunks.append(buf)
-            buf = para
-        else:
-            buf = f"{buf}\n\n{para}" if buf else para
-    if buf:
-        chunks.append(buf)
-    return chunks
 
 
 def read_text_auto(path: str | Path) -> str:

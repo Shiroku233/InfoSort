@@ -1,160 +1,20 @@
-export type Style = "brief" | "standard" | "digest";
-
-export interface Item {
-  id: string;
-  title: string;
-  platform: string;
-  url: string;
-  author: string;
-  duration_sec: number | null;
-  duration_text: string;
-  status: string;
-  collection_id: string | null;
-  published_at: string | null;
-  chars: number;
-  frames: number;
-  notes?: string[];
-}
-
-export interface PreviewItem {
-  index: number;
-  platform: string;
-  title: string;
-  url: string;
-  author: string;
-  duration_sec: number | null;
-  collection: string | null;
-  content_type: string;
-  chars: number;
-  segments: number;
-}
-
-export interface Preview {
-  path: string;
-  source_tool: string;
-  files: number;
-  total: number;
-  items: PreviewItem[];
-  warnings: string[];
-}
-
-export interface Estimate {
-  count: number;
-  total_duration_sec: number;
-  chunked_items: number;
-  chunks: number;
-  llm_calls: number;
-  est_seconds: number;
-  output_files: number;
-}
-
-export interface Decision {
-  ok: boolean;
-  needs_confirm: boolean;
-  errors: string[];
-  warnings: string[];
-}
-
-export interface RunResult {
-  run_id: string;
-  paths: string[];
-  elapsed_ms: number;
-  count: number;
-  t1_available?: boolean;
-  t1_used?: number;
-  t1_fallback?: number;
-}
-
-export interface Settings {
-  output_dir: string;
-  t1_enabled: boolean;
-  export_write_file?: boolean;
-  t1_model?: string;
-  ollama_url?: string;
-  policy: Record<string, unknown>;
-}
-
-export interface TaskInfo {
-  id: string;
-  kind: "asr" | "frames" | "process";
-  item_id: string;
-  title: string;
-  status: "running" | "done" | "error";
-  message: string;
-  result: unknown;
-  created_at: string;
-}
-
-export interface NoteEntry {
-  content: string;
-  meta: Record<string, unknown>;
-  updated_at: string;
-}
-
-export interface NotesResponse {
-  item_id: string;
-  notes: Record<string, NoteEntry>;
-}
-
-export interface RawItemMeta {
-  item_id: string;
-  title: string;
-  style: string;
-  model: string;
-  engine: string;
-  t1_fallback: boolean;
-  llm_calls: number;
-  frames: number;
-  created_at: string;
-}
-
-export interface AISettings {
-  base_url: string;
-  model: string;
-  max_tokens: number;
-  has_key: boolean;
-  key_from_env: boolean;
-}
-
-export interface ToolStatus {
-  found: boolean;
-  path: string;
-  version: string;
-}
-
-export interface ToolsStatus {
-  yt_dlp: ToolStatus;
-  ffmpeg: ToolStatus;
-  ffprobe: ToolStatus;
-  hints: Record<string, string>;
-}
-
-export interface SetupItem {
-  key: string;
-  label: string;
-  required: boolean;
-  ok: boolean;
-  detail: string;
-  guide: string;
-}
-
-export interface SetupStatus {
-  items: SetupItem[];
-  missing: number;
-  core_ready: boolean;
-  note: string;
-}
-
-export interface ChatMessage {
-  role: "user" | "assistant";
-  content: string;
-}
-
-export interface Stats {
-  total: number;
-  by_status: Record<string, number>;
-  by_platform: Record<string, number>;
-}
+import type {
+  AISettings,
+  ChatMessage,
+  Decision,
+  Estimate,
+  InstallComponent,
+  Item,
+  NotesResponse,
+  Preview,
+  RawItemMeta,
+  Settings,
+  SetupStatus,
+  Stats,
+  Style,
+  TaskInfo,
+  ToolsStatus,
+} from "./types";
 
 export class ApiError extends Error {
   status: number;
@@ -247,24 +107,15 @@ export function estimate(itemIds: string[], style: Style, t1: boolean) {
   );
 }
 
-export function runSummaries(
-  itemIds: string[],
-  style: Style,
-  theme: string | null,
-  t1: boolean,
-  confirm: boolean,
-) {
-  return request<RunResult>("/api/runs", {
-    method: "POST",
-    body: JSON.stringify({ item_ids: itemIds, style, theme, t1, confirm }),
-  });
-}
-
 export function getSettings() {
   return request<Settings>("/api/settings");
 }
 
-export function saveSettings(payload: { output_dir?: string; t1_enabled?: boolean }) {
+export function saveSettings(payload: {
+  output_dir?: string;
+  t1_enabled?: boolean;
+  export_write_file?: boolean;
+}) {
   return request<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(payload) });
 }
 
@@ -284,6 +135,10 @@ export function startFrames(itemId: string, count = 4) {
 
 export function getTask(taskId: string) {
   return request<TaskInfo>(`/api/tasks/${taskId}`);
+}
+
+export function listTasks() {
+  return request<{ items: TaskInfo[] }>("/api/tasks");
 }
 
 export function uploadImport(files: File[], paths: string[]) {
@@ -338,13 +193,6 @@ export function processNote(itemId: string, includeTranscript = true) {
   });
 }
 
-export function exportNote(itemId: string, kind: "raw" | "processed") {
-  return request<{ item_id: string; kind: string; path: string }>(
-    `/api/notes/${itemId}/export`,
-    { method: "POST", body: JSON.stringify({ kind }) },
-  );
-}
-
 export function getAISettings() {
   return request<AISettings>("/api/ai/settings");
 }
@@ -355,6 +203,13 @@ export function getTools() {
 
 export function getSetup() {
   return request<SetupStatus>("/api/setup");
+}
+
+export function installComponent(component: InstallComponent) {
+  return request<TaskInfo>("/api/setup/install", {
+    method: "POST",
+    body: JSON.stringify({ component }),
+  });
 }
 
 export function saveAISettings(payload: {

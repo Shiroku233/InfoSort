@@ -8,7 +8,6 @@ from __future__ import annotations
 import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
 
 LOGGER_NAME = "infosort"
 _LOGGER = logging.getLogger(LOGGER_NAME)
@@ -39,14 +38,6 @@ def setup(root: str | Path, *, force: bool = False, level: int = logging.INFO) -
 
 def get_logger() -> logging.Logger:
     return _LOGGER
-
-
-def redact_url(url: str) -> str:
-    """日志用 URL：去 query 与 fragment（可能含 token/分享参数）。"""
-    parts = urlsplit(url or "")
-    if not parts.scheme or not parts.netloc:
-        return ""
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
 
 
 def safe(value: object, limit: int = 200) -> str:

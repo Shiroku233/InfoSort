@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from infosort.ids import new_ulid, short_id, source_ref
 from infosort.text import (
-    chunk_text,
     detect_platform,
     human_duration,
     normalize_url,
@@ -55,13 +54,6 @@ def test_sanitize_filename() -> None:
     assert sanitize_filename('a/b\\c:d*e?f"g<h>i|j') == "a b c d e f g h i j"
     assert sanitize_filename("   ") == "untitled"
     assert len(sanitize_filename("长" * 200)) == 80
-
-
-def test_chunk_text_respects_limit() -> None:
-    text = "\n\n".join("段落" + str(i) * 10 for i in range(100))
-    chunks = chunk_text(text, size=200)
-    assert len(chunks) > 1
-    assert all(len(c) <= 200 for c in chunks)
 
 
 def test_truncate() -> None:

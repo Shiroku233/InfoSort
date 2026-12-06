@@ -13,11 +13,15 @@ def _entries(db: Db, rows: list) -> list[DigestEntry]:
     entries = []
     for row in rows:
         text_row = db.get_text(row["id"])
-        entries.append(DigestEntry(row, summarize(row["title"], text_row["text"] if text_row else "")))
+        entries.append(
+            DigestEntry(row, summarize(row["title"], text_row["text"] if text_row else ""))
+        )
     return entries
 
 
-def test_digest_contains_required_sections(data_root: Path, bili_json: Path, ytdlp_dir: Path) -> None:
+def test_digest_contains_required_sections(
+    data_root: Path, bili_json: Path, ytdlp_dir: Path
+) -> None:
     db = Db(data_root / "infosort.db")
     try:
         ingest(db, importers.load(bili_json), bili_json)

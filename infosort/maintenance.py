@@ -89,7 +89,8 @@ def run_checks(root: str | Path) -> list[Check]:
 
     templates = config.templates_dir()
     missing = [
-        name for name in ("brief.md.j2", "standard.md.j2", "digest.md.j2")
+        name
+        for name in ("brief.md.j2", "standard.md.j2", "digest.md.j2")
         if not (templates / name).exists()
     ]
     checks.append(

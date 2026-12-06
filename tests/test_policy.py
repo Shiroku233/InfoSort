@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from infosort.config import Policy
-from infosort.policy import PolicyError, check, ensure_allowed, estimate
+from infosort.policy import check, estimate
 
 
 def _record(duration: int, chars: int = 1000, title: str = "t") -> dict:
@@ -61,13 +61,3 @@ def test_long_text_warns_about_truncation() -> None:
     decision = check([_record(60, chars=100_000)], Policy())
     assert decision.ok
     assert decision.warnings
-
-
-def test_ensure_allowed_raises() -> None:
-    decision = check([_record(60) for _ in range(30)], Policy())
-    try:
-        ensure_allowed(decision)
-    except PolicyError:
-        pass
-    else:  # pragma: no cover
-        raise AssertionError("应该抛 PolicyError")

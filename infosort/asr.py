@@ -19,9 +19,30 @@ logger = get_logger()
 
 # 常见技术词：自动拼进 ASR 提示词，减少“美元Shell/binCSH”这类错误
 _DEV_GLOSSARY = (
-    "Shell", "bash", "zsh", "fish", "printf", "printenv", "export", "PPID", "PID",
-    "DLL", "API", "SDK", "Git", "Linux", "Windows", "内核", "进程", "环境变量",
-    "标准输入", "标准输出", "管道", "权限", "编译", "链接",
+    "Shell",
+    "bash",
+    "zsh",
+    "fish",
+    "printf",
+    "printenv",
+    "export",
+    "PPID",
+    "PID",
+    "DLL",
+    "API",
+    "SDK",
+    "Git",
+    "Linux",
+    "Windows",
+    "内核",
+    "进程",
+    "环境变量",
+    "标准输入",
+    "标准输出",
+    "管道",
+    "权限",
+    "编译",
+    "链接",
 )
 _ASCII_TERM = re.compile(r"[A-Za-z][A-Za-z0-9.+#_-]{1,20}")
 
@@ -72,7 +93,7 @@ def _device() -> tuple[str, str]:
 
 
 def _cuda_dll_dirs() -> list[Path]:
-    """ctranslate2 需要 cublas/cudnn 的 DLL；优先用项目/环境变量指到的目录。"""
+    """ctranslate2 需要 cublas/cudnn 的 DLL；优先用环境变量/项目依赖目录。"""
     candidates: list[Path] = []
     env = os.environ.get("INFOSORT_CUDA_DIR")
     if env:
@@ -84,12 +105,9 @@ def _cuda_dll_dirs() -> list[Path]:
             candidates.extend((Path(root) / "nvidia").glob("*/bin"))
     except Exception:
         logger.debug("枚举 CUDA DLL 目录失败", exc_info=True)
-    candidates.extend(
-        [
-            Path(r"E:\DevTools\AI\Ollama\app\lib\ollama\cuda_v12"),
-            Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "lib" / "ollama" / "cuda_v12",
-        ]
-    )
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        candidates.append(Path(local) / "Programs" / "Ollama" / "lib" / "ollama" / "cuda_v12")
     return [path for path in candidates if path.is_dir()]
 
 

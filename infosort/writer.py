@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from .ids import short_id
 from .text import sanitize_filename
 from .timeutil import date_stamp, today_stamp
 
+ItemRow = sqlite3.Row | Mapping[str, Any]
 
-def build_filename(item: sqlite3.Row, day: str | None = None) -> str:
+
+def build_filename(item: ItemRow, day: str | None = None) -> str:
     date_part = day or date_stamp(item["published_at"] or item["imported_at"])
     safe_title = sanitize_filename(item["title"] or "无标题")
     return f"{date_part} - {safe_title} [{item['platform']}-{short_id(item['id'])}].md"
@@ -18,7 +22,7 @@ def build_filename(item: sqlite3.Row, day: str | None = None) -> str:
 
 def write_markdown(
     output_root: str | Path,
-    item: sqlite3.Row,
+    item: ItemRow,
     content: str,
     day: str | None = None,
     folder_day: str | None = None,

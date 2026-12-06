@@ -26,7 +26,9 @@ def _from_path(p: Path) -> ImportedItem:
     post = frontmatter.loads(read_text_auto(p))
     meta = dict(post.metadata or {})
     body = (post.content or "").strip()
-    url = str(pick(meta, "source_url", "url", "link", "original_url", "source", default="") or "").strip()
+    url = str(
+        pick(meta, "source_url", "url", "link", "original_url", "source", default="") or ""
+    ).strip()
     platform = detect_platform(url, str(pick(meta, "platform", default="") or ""))
     title = str(pick(meta, "title", default="") or "").strip()
     if not title:

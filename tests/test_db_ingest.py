@@ -86,9 +86,7 @@ def test_reimport_upgrades_description_to_subtitle(
         db.close()
 
 
-def test_reimport_marks_stale_description_as_needs_text(
-    data_root: Path, bili_json: Path
-) -> None:
+def test_reimport_marks_stale_description_as_needs_text(data_root: Path, bili_json: Path) -> None:
     db = Db(data_root / "infosort.db")
     try:
         ingest(db, importers.load(bili_json), bili_json)

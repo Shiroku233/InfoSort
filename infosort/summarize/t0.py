@@ -83,7 +83,7 @@ def summarize(
 
     # 1) 句子 + 时间戳；去掉字幕重复行
     pairs = _sentences_with_ts(text, segments)
-    scored: list[tuple[int, str, str, float]] = []
+    scored: list[tuple[int, str, int | None, float]] = []
     seen: set[str] = set()
     for index, (sentence, ts) in enumerate(pairs):
         key = _PUNCT.sub("", sentence)
@@ -165,8 +165,10 @@ def _score(sentence: str, title: str) -> float:
     return score
 
 
-def _pick_diverse(scored: list[tuple[int, str, str, float]], limit: int) -> list[tuple]:
-    picked: list[tuple] = []
+def _pick_diverse(
+    scored: list[tuple[int, str, int | None, float]], limit: int
+) -> list[tuple[int, str, int | None, float]]:
+    picked: list[tuple[int, str, int | None, float]] = []
     for candidate in scored:
         sentence = candidate[1]
         if any(_similar(sentence, other[1]) for other in picked):
@@ -225,7 +227,7 @@ def _sections(pairs: list[tuple[str, int | None]], title: str) -> list[Section]:
     return top
 
 
-def _quote(scored: list[tuple[int, str, str, float]], one_liner: str) -> Point | None:
+def _quote(scored: list[tuple[int, str, int | None, float]], one_liner: str) -> Point | None:
     for _, sentence, ts, score in scored:
         if 10 <= len(sentence) <= 80 and score >= 2.0 and sentence not in one_liner:
             return Point(text=sentence, ts=_ts_label(ts), ts_ms=ts, score=score)

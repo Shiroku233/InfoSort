@@ -309,8 +309,7 @@ class Db:
 
     def add_segments(self, item_id: str, segments: list) -> None:
         rows = [
-            (item_id, i, seg.start_ms, seg.end_ms, seg.text)
-            for i, seg in enumerate(segments or [])
+            (item_id, i, seg.start_ms, seg.end_ms, seg.text) for i, seg in enumerate(segments or [])
         ]
         if not rows:
             return
@@ -388,7 +387,17 @@ class Db:
         self.conn.execute(
             "INSERT INTO summaries(id, item_id, run_id, style, content_md, model,"
             " prompt_version, template_version, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-            (sid, item_id, run_id, style, content_md, model, prompt_version, template_version, utc_now_iso()),
+            (
+                sid,
+                item_id,
+                run_id,
+                style,
+                content_md,
+                model,
+                prompt_version,
+                template_version,
+                utc_now_iso(),
+            ),
         )
         self.conn.commit()
         return sid
@@ -398,8 +407,13 @@ class Db:
         self.conn.execute(
             "INSERT INTO runs(id, selection_json, policy_json, status, started_at)"
             " VALUES (?,?,?,?,?)",
-            (rid, json.dumps(selection, ensure_ascii=False), json.dumps(policy, ensure_ascii=False),
-             "running", utc_now_iso()),
+            (
+                rid,
+                json.dumps(selection, ensure_ascii=False),
+                json.dumps(policy, ensure_ascii=False),
+                "running",
+                utc_now_iso(),
+            ),
         )
         self.conn.commit()
         return rid
@@ -425,8 +439,16 @@ class Db:
         self.conn.execute(
             "INSERT INTO consumption_log(run_id, items, total_duration_sec, chunks, llm_calls,"
             " asr_sec, elapsed_ms, created_at) VALUES (?,?,?,?,?,?,?,?)",
-            (run_id, items, total_duration_sec, chunks, llm_calls, asr_sec, elapsed_ms,
-             utc_now_iso()),
+            (
+                run_id,
+                items,
+                total_duration_sec,
+                chunks,
+                llm_calls,
+                asr_sec,
+                elapsed_ms,
+                utc_now_iso(),
+            ),
         )
         self.conn.commit()
 
@@ -451,9 +473,7 @@ class Db:
         return row["value"] if row else default
 
     def set_setting(self, key: str, value: str) -> None:
-        self.conn.execute(
-            "INSERT OR REPLACE INTO settings(key, value) VALUES (?,?)", (key, value)
-        )
+        self.conn.execute("INSERT OR REPLACE INTO settings(key, value) VALUES (?,?)", (key, value))
         self.conn.commit()
 
     # -- 本地媒体（抖音/小红书下载器产物）--------------------------------

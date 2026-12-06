@@ -96,9 +96,7 @@ def test_analyze_chunks_and_reduce(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake_post(*args: object, **kwargs: object) -> FakeResponse:
         calls.append(1)
         if len(calls) == 1:
-            return FakeResponse(
-                200, _map_payload("第一段讲队列。", [("收藏是队列", "00:30")])
-            )
+            return FakeResponse(200, _map_payload("第一段讲队列。", [("收藏是队列", "00:30")]))
         if len(calls) == 2:
             return FakeResponse(
                 200, _map_payload("第二段讲处理节奏。", [("每周只处理五条", "02:00")])
@@ -158,7 +156,9 @@ def test_analyze_raises_when_no_points(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         t1.httpx,
         "post",
-        lambda *args, **kwargs: FakeResponse(200, {"response": '{"summary":"只有概括","points":[]}'}),
+        lambda *args, **kwargs: FakeResponse(
+            200, {"response": '{"summary":"只有概括","points":[]}'}
+        ),
     )
     with pytest.raises(t1.T1Unavailable):
         t1.analyze("标题", "因此这是一段有效的字幕文本。", None, "standard")
@@ -194,7 +194,9 @@ def test_service_uses_t1_and_records_calls(
 ) -> None:
     monkeypatch.setattr(t1, "available", lambda *args, **kwargs: True)
 
-    def fake_analyze(title: str, text: str, segments, style: str, **kwargs: object) -> t1.AnalyzeOutcome:
+    def fake_analyze(
+        title: str, text: str, segments, style: str, **kwargs: object
+    ) -> t1.AnalyzeOutcome:
         base = t0_summarize(title, text, segments, style)
         return t1.AnalyzeOutcome(replace(base, one_liner="T1 提炼后的结论"), calls=2)
 
@@ -211,7 +213,9 @@ def test_service_uses_t1_and_records_calls(
         contents = [path.read_text(encoding="utf-8") for path in outcome.paths]
         assert any("T1 提炼后的结论" in content for content in contents)
         assert any(f"model: {t1.t1_model()}" in content for content in contents)
-        row = db.conn.execute("SELECT llm_calls FROM consumption_log ORDER BY id DESC LIMIT 1").fetchone()
+        row = db.conn.execute(
+            "SELECT llm_calls FROM consumption_log ORDER BY id DESC LIMIT 1"
+        ).fetchone()
         assert row["llm_calls"] == 2
     finally:
         db.close()

@@ -138,8 +138,3 @@ def check(
     if needs_confirm and not confirm:
         errors.append("总时长超限，需二次确认（加 --yes 继续）")
     return Decision(ok=not errors, needs_confirm=needs_confirm, errors=errors, warnings=warnings)
-
-
-def ensure_allowed(decision: Decision) -> None:
-    if not decision.ok:
-        raise PolicyError("；".join(decision.errors))

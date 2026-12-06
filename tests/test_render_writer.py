@@ -18,13 +18,21 @@ def _prepare(data_root: Path, bili_json: Path):
     return db, item, text_row["text"] if text_row else ""
 
 
-def test_render_standard_contains_frontmatter_and_sections(data_root: Path, bili_json: Path) -> None:
+def test_render_standard_contains_frontmatter_and_sections(
+    data_root: Path, bili_json: Path
+) -> None:
     db, item, text = _prepare(data_root, bili_json)
     try:
         summary = summarize(item["title"], text, None, "standard")
         md = render_item(item, summary, style="standard", tags=summary.keywords[:3])
         assert md.startswith("---")
-        for key in ("infosort_id:", "source:", "source_url:", "summary_style: standard", "model: none"):
+        for key in (
+            "infosort_id:",
+            "source:",
+            "source_url:",
+            "summary_style: standard",
+            "model: none",
+        ):
             assert key in md
         assert "## 核心要点" in md
         assert "T0 抽取式" in md
@@ -118,7 +126,8 @@ def test_standard_output_respects_length_limit(data_root: Path, bili_json: Path)
     db, item, _ = _prepare(data_root, bili_json)
     try:
         long_text = "\n".join(
-            f"第{i}点：因此你需要把信息出口做成固定节奏，避免收藏夹变成只进不出的河。" for i in range(40)
+            f"第{i}点：因此你需要把信息出口做成固定节奏，避免收藏夹变成只进不出的河。"
+            for i in range(40)
         )
         summary = summarize(item["title"], long_text, None, "standard")
         md = render_item(item, summary, style="standard")

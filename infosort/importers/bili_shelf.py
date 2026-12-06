@@ -1,6 +1,6 @@
 """BiliShelf / BilibiliHistoryFetcher 导出（JSON / CSV）导入器。
 
-字段名未知 → 用别名容错（docs/10 §4「字段」）；真实导出样本到位后按实际字段收紧。
+字段名未知 → 用别名容错（docs/archive/10 §4「字段」）；真实导出样本到位后按实际字段收紧。
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ..text import detect_platform, normalize_url, parse_duration
+from ..text import normalize_url, parse_duration
 from .base import ImportedItem, ImportResult, pick
 
 SOURCE_TOOL = "BiliShelf"
@@ -63,7 +63,11 @@ def _from_v1(root: dict) -> list[ImportedItem]:
             base_url = str(video.get("bvidUrl") or "").split("?")[0]
             for index, page in enumerate(pages, start=1):
                 record = dict(video)
-                part = str(page.get("part") or f"P{index}").strip() if isinstance(page, dict) else f"P{index}"
+                part = (
+                    str(page.get("part") or f"P{index}").strip()
+                    if isinstance(page, dict)
+                    else f"P{index}"
+                )
                 record["title"] = f"{video.get('title', '')} - P{index} {part}".strip()
                 record["bvidUrl"] = f"{base_url}?p={index}"
                 record["bvid"] = f"{video.get('bvid', '')}-p{index}"
@@ -86,7 +90,9 @@ def _find_records(obj: Any, depth: int = 0) -> list[dict] | None:
         return None
     if isinstance(obj, list):
         dicts = [x for x in obj if isinstance(x, dict)]
-        if dicts and any(any(k in {kk.lower() for kk in d} for k in _TITLE_KEYS) for d in dicts[:3]):
+        if dicts and any(
+            any(k in {kk.lower() for kk in d} for k in _TITLE_KEYS) for d in dicts[:3]
+        ):
             return dicts
         return None
     if isinstance(obj, dict):
@@ -114,7 +120,19 @@ def _load_csv(path: Path) -> ImportResult:
 
 def _from_record(record: dict) -> ImportedItem:
     title = pick(record, "title", "name", "video_title", "subject", default="")
-    url = pick(record, "url", "link", "link_url", "video_url", "short_link", "share_url", "href", "bvidUrl", "bvidurl", default="")
+    url = pick(
+        record,
+        "url",
+        "link",
+        "link_url",
+        "video_url",
+        "short_link",
+        "share_url",
+        "href",
+        "bvidUrl",
+        "bvidurl",
+        default="",
+    )
     bvid = pick(record, "bvid", "platform_item_id", "video_id", "bvid_str", default="")
     avid = pick(record, "avid", "aid", "id", default="")
     native = str(bvid or avid or "")
@@ -130,20 +148,49 @@ def _from_record(record: dict) -> ImportedItem:
         title=str(title).strip(),
         url=normalize_url(str(url)) or str(url or ""),
         platform_item_id=native,
-        author=str(pick(record, "author", "up_name", "up主", "owner", "uploader", "uname", "nickname", default="")).strip(),
+        author=str(
+            pick(
+                record,
+                "author",
+                "up_name",
+                "up主",
+                "owner",
+                "uploader",
+                "uname",
+                "nickname",
+                default="",
+            )
+        ).strip(),
         duration_sec=duration,
-        published_at=pick(record, "pubdate", "publish_time", "published_at", "pub_time", "ctime", "date", "publishAt", "publishat"),
-        collection=pick(record, "collection", "folder", "favorite_name", "fav_name", "collection_name", "收藏夹", "folders"),
+        published_at=pick(
+            record,
+            "pubdate",
+            "publish_time",
+            "published_at",
+            "pub_time",
+            "ctime",
+            "date",
+            "publishAt",
+            "publishat",
+        ),
+        collection=pick(
+            record,
+            "collection",
+            "folder",
+            "favorite_name",
+            "fav_name",
+            "collection_name",
+            "收藏夹",
+            "folders",
+        ),
         kind="video",
         source_tool=SOURCE_TOOL,
     )
     if content:
-        item.with_content(str(content), "subtitle" if pick(record, "content_type") == "subtitle" else "article")
+        item.with_content(
+            str(content), "subtitle" if pick(record, "content_type") == "subtitle" else "article"
+        )
     elif description:
         # 收藏清单通常只有简介：标成 description，状态进 needs_text，等 yt-dlp 补字幕
         item.with_content(str(description), "description")
     return item
-
-
-def platform_of(record: dict) -> str:
-    return detect_platform(pick(record, "url", "link", "video_url", default=""), pick(record, "platform"))

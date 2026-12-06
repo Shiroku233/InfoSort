@@ -39,6 +39,11 @@ def load(path: str | Path) -> ImportResult:
         content = pick(record, "content", "body", "text", default="")
         content_type = str(pick(record, "content_type", default="article") or "article")
         if content:
-            item.with_content(str(content), content_type if content_type in {"subtitle", "article", "description"} else "article")
+            item.with_content(
+                str(content),
+                content_type
+                if content_type in {"subtitle", "article", "description"}
+                else "article",
+            )
         result.items.append(item)
     return result

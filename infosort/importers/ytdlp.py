@@ -1,4 +1,4 @@
-"""yt-dlp 文件夹导入器：*.info.json + *.vtt / *.srt（docs/10 §2）。"""
+"""yt-dlp 文件夹导入器：*.info.json + *.vtt / *.srt（docs/archive/10 §2）。"""
 
 from __future__ import annotations
 

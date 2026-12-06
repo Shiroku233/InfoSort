@@ -68,13 +68,9 @@ def test_logging_writes_file(work_dir) -> None:
     assert "import created=3 skipped=1" in text
 
 
-def test_log_redacts_url_and_truncates() -> None:
-    assert (
-        log.redact_url("https://www.bilibili.com/video/BV1xx?spm_id_from=1&vd_source=x#reply")
-        == "https://www.bilibili.com/video/BV1xx"
-    )
-    assert log.redact_url("no-url") == ""
+def test_log_safe_truncates() -> None:
     assert len(log.safe("a\n" * 500)) <= 200
+    assert log.safe("a\nb") == "a b"
 
 
 def test_service_log_has_no_body(work_dir, bili_json) -> None:

@@ -1,7 +1,7 @@
-"""从 ModelScope 下载 faster-whisper 模型（默认 medium）到本地目录。
+"""从 ModelScope 下载 faster-whisper 模型（默认 medium）到数据目录。
 
 用法：
-    uv run python scripts/download_whisper.py                    # medium → E:\\DevTools\\AI\\Whisper\\models\\medium
+    uv run python scripts/download_whisper.py                    # medium → <数据目录>/models/whisper/medium
     uv run python scripts/download_whisper.py --model small --dest D:\\models\\small
     uv run python scripts/download_whisper.py --dry-run
 """
@@ -16,7 +16,6 @@ from pathlib import Path
 
 API = "https://modelscope.cn/api/v1/models/{repo}/repo/files?Revision=master"
 FILE = "https://modelscope.cn/models/{repo}/resolve/master/{name}"
-DEFAULT_DEST = Path(r"E:\DevTools\AI\Whisper\models")
 REPOS = {
     "medium": "Systran/faster-whisper-medium",
     "small": "Systran/faster-whisper-small",
@@ -47,11 +46,17 @@ def download(repo: str, name: str, target: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="从 ModelScope 下载 faster-whisper 模型")
     parser.add_argument("--model", default="medium", choices=sorted(REPOS))
-    parser.add_argument("--dest", default=str(DEFAULT_DEST))
+    parser.add_argument("--dest", help="模型根目录（默认 <数据目录>/models/whisper）")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     repo = REPOS[args.model]
-    target = Path(args.dest).expanduser() / args.model
+    if args.dest:
+        dest = Path(args.dest).expanduser()
+    else:
+        from infosort.config import asr_dir
+
+        dest = asr_dir()
+    target = dest / args.model
     files = list_files(repo)
     print(f"{repo} → {target}")
     for info in files:

@@ -82,18 +82,18 @@ def render_item(
     created_at: str | None = None,
     model: str = "none",
     tags: list[str] | None = None,
-    transcript_lines: list[str] | None = None,
+    transcript_lines: list[dict[str, Any]] | None = None,
     frames: list[dict] | None = None,
 ) -> str:
     created = created_at or to_iso_z(utc_now())
     is_note = model != "none" and style in {"standard", "brief"}
-    template = _environment().get_template(
-        "note.md.j2" if is_note else f"{style}.md.j2"
-    )
+    template = _environment().get_template("note.md.j2" if is_note else f"{style}.md.j2")
     base_url = item["url"] if item["platform"] == "bilibili" else ""
     points = [_with_ts(point.text, point.ts, point.ts_ms, base_url) for point in summary.points]
-    sections = [{"label": section.label, "text": section.text, "ts": section.ts}
-                for section in summary.sections]
+    sections = [
+        {"label": section.label, "text": section.text, "ts": section.ts}
+        for section in summary.sections
+    ]
     topics = [
         {
             "title": topic.title,
@@ -111,7 +111,10 @@ def render_item(
     )
     paragraphs = transcript_lines or []
     transcript = [
-        {"text": paragraph.get("text", "") if isinstance(paragraph, dict) else str(paragraph), "images": []}
+        {
+            "text": paragraph.get("text", "") if isinstance(paragraph, dict) else str(paragraph),
+            "images": [],
+        }
         for paragraph in paragraphs
     ]
     leftover_frames = list(frames or [])

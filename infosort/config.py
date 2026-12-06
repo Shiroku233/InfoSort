@@ -89,11 +89,13 @@ def data_root() -> Path:
 
 
 def _repo_data_dir() -> Path | None:
-    """源码运行时是仓库 data/；冻结版是 dist/InfoSort/../../data（存在数据库才用）。"""
+    """源码运行时是仓库 data/；冻结版优先 exe 同级的 data/，再兼容旧的 dist/InfoSort/../../data。"""
     if not getattr(sys, "frozen", False):
         return Path(__file__).resolve().parent.parent / "data"
-    candidate = exe_dir().parent.parent / "data"
-    return candidate if (candidate / "infosort.db").exists() else None
+    for candidate in (exe_dir() / "data", exe_dir().parent.parent / "data"):
+        if (candidate / "infosort.db").exists():
+            return candidate
+    return None
 
 
 def exe_dir() -> Path:
@@ -109,6 +111,11 @@ def db_path(root: Path | None = None) -> Path:
 
 def output_dir(root: Path | None = None) -> Path:
     return (root or data_root()) / "output"
+
+
+def tools_dir() -> Path:
+    """一键安装的外部工具存放目录：<数据目录>/tools。"""
+    return data_root() / "tools"
 
 
 def app_base_dir() -> Path:
@@ -139,18 +146,13 @@ def t1_model() -> str:
     return os.environ.get("INFOSORT_T1_MODEL", "qwen2.5:7b")
 
 
-_LOCAL_WHISPER = Path(r"E:\DevTools\AI\Whisper\models")
-
-
 def asr_model() -> str:
-    """ASR 模型：环境变量优先；其次本机 DevTools 目录；最后用 medium（会触发下载）。"""
+    """ASR 模型：环境变量优先；其次数据目录里的 medium；都没有就返回模型名（会触发下载）。"""
     env = os.environ.get("INFOSORT_ASR_MODEL")
     if env:
         return env
-    for candidate in (_LOCAL_WHISPER / "medium", data_root() / "models" / "whisper" / "medium"):
-        if candidate.is_dir():
-            return str(candidate)
-    return "medium"
+    local = asr_dir() / "medium"
+    return str(local) if local.is_dir() else "medium"
 
 
 def asr_dir() -> Path:

@@ -7,15 +7,24 @@ from infosort.cli import main
 from infosort.db import Db
 
 
-def test_cli_collections_and_status_selection(
-    data_root: Path, bili_json: Path, capsys
-) -> None:
+def test_cli_collections_and_status_selection(data_root: Path, bili_json: Path, capsys) -> None:
     assert main(["--data-root", str(data_root), "import", str(bili_json)]) == 0
     assert main(["--data-root", str(data_root), "collections"]) == 0
     assert "信息管理" in capsys.readouterr().out
     rc = main(
-        ["--data-root", str(data_root), "summarize", "--status", "needs_text",
-         "--limit", "1", "--style", "brief", "--out", str(data_root / "out")]
+        [
+            "--data-root",
+            str(data_root),
+            "summarize",
+            "--status",
+            "needs_text",
+            "--limit",
+            "1",
+            "--style",
+            "brief",
+            "--out",
+            str(data_root / "out"),
+        ]
     )
     assert rc == 0
 
@@ -26,8 +35,17 @@ def test_cli_import_and_summarize_standard(data_root: Path, bili_json: Path) -> 
         item = db.list_items()[0]
     out = data_root / "out"
     rc = main(
-        ["--data-root", str(data_root), "summarize", "--ids", item["id"], "--style", "standard",
-         "--out", str(out)]
+        [
+            "--data-root",
+            str(data_root),
+            "summarize",
+            "--ids",
+            item["id"],
+            "--style",
+            "standard",
+            "--out",
+            str(out),
+        ]
     )
     assert rc == 0
     files = list(out.rglob("*.md"))
@@ -43,8 +61,19 @@ def test_cli_digest(data_root: Path, ytdlp_dir: Path) -> None:
         ids = [row["id"] for row in db.list_items(limit=5)]
     out = data_root / "out"
     rc = main(
-        ["--data-root", str(data_root), "summarize", "--ids", *ids, "--style", "digest",
-         "--theme", "测试主题", "--out", str(out)]
+        [
+            "--data-root",
+            str(data_root),
+            "summarize",
+            "--ids",
+            *ids,
+            "--style",
+            "digest",
+            "--theme",
+            "测试主题",
+            "--out",
+            str(out),
+        ]
     )
     assert rc == 0
     files = list(out.rglob("*.md"))
