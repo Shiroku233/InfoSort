@@ -6,13 +6,15 @@
 
 ## 如何开始
 
-**源码运行（一行命令）**：
+**源码运行**：
 
 ```powershell
-git clone <仓库地址> InfoSort; cd InfoSort; .\quickstart.bat
+git clone <仓库地址> InfoSort; 
+cd InfoSort; 
+.\quickstart.bat
 ```
 
-已经下载 ZIP 的话，解压后在目录里运行 `.\quickstart.bat`。
+下载仓库 ZIP ，解压后在目录里运行 `.\quickstart.bat`。
 脚本会检查 `uv` / `npm` → 安装 Python 依赖 → 构建前端 → 启动并打开 <http://127.0.0.1:8765>。首次约 1–3 分钟。
 
 **打包版**：解压后双击根目录的 `InfoSort.exe`（必须和 `_internal` 同目录），浏览器会自动打开 `8765`。
@@ -23,7 +25,7 @@ git clone <仓库地址> InfoSort; cd InfoSort; .\quickstart.bat
 
 InfoSort 不采集内容，只读你导出的本地文件。先导出：
 
-- **B 站收藏夹**：Chrome 装 **BiliShelf** → 导出 `.json` / `.csv`
+- **B 站收藏夹**：浏览器 装 **BiliShelf**插件 → 导出 `.json` / `.csv`
 - **知乎 / 网页文章**：装 **MarkDownload** → 保存 `.md`
 - **视频 + 字幕**：`yt-dlp --write-info-json --write-subs`
 - **抖音 / 小红书 / 本地视频**：`mp4` + 同名 `json` 目录
