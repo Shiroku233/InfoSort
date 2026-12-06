@@ -199,7 +199,7 @@ def extract_frames(
                 [
                     find_ytdlp(),
                     "-f",
-                    "bv*[height<=480]+ba/b[height<=480]/bv*+ba/b",
+                    "bv*[height<=480]/b[height<=480]/bv*/b",
                     "--merge-output-format",
                     "mp4",
                     "--no-playlist",

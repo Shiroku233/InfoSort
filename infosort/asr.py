@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -93,7 +94,7 @@ def _device() -> tuple[str, str]:
 
 
 def _cuda_dll_dirs() -> list[Path]:
-    """ctranslate2 需要 cublas/cudnn 的 DLL；优先用环境变量/项目依赖目录。"""
+    """ctranslate2 需要 cublas/cudnn 的 DLL；从环境变量、nvidia 包和 Ollama 安装目录找。"""
     candidates: list[Path] = []
     env = os.environ.get("INFOSORT_CUDA_DIR")
     if env:
@@ -105,10 +106,27 @@ def _cuda_dll_dirs() -> list[Path]:
             candidates.extend((Path(root) / "nvidia").glob("*/bin"))
     except Exception:
         logger.debug("枚举 CUDA DLL 目录失败", exc_info=True)
+
+    bases: list[Path] = []
+    ollama = shutil.which("ollama")
+    if ollama:
+        bases.append(Path(ollama).resolve().parent / "lib" / "ollama")
     local = os.environ.get("LOCALAPPDATA")
     if local:
-        candidates.append(Path(local) / "Programs" / "Ollama" / "lib" / "ollama" / "cuda_v12")
-    return [path for path in candidates if path.is_dir()]
+        bases.append(Path(local) / "Programs" / "Ollama" / "lib" / "ollama")
+    for base in bases:
+        for version in ("cuda_v12", "cuda_v13"):
+            candidates.append(base / version)
+
+    dirs: list[Path] = []
+    seen: set[Path] = set()
+    for path in candidates:
+        resolved = path.resolve()
+        if resolved in seen or not path.is_dir():
+            continue
+        seen.add(resolved)
+        dirs.append(path)
+    return dirs
 
 
 def _prepare_cuda_dlls() -> None:
@@ -143,7 +161,8 @@ def _load(model_size: str, download_root: Path) -> Any:
             compute_type=compute_type,
             download_root=None if local.is_dir() else str(download_root),
         )
-    except Exception:  # noqa: BLE001 - CUDA 不可用时退回 CPU
+    except Exception as exc:  # noqa: BLE001 - CUDA 不可用时退回 CPU
+        logger.warning("CUDA 模型加载失败，回退 CPU（会明显变慢）：%s", exc)
         model = WhisperModel(
             str(local) if local.is_dir() else model_size,
             device="cpu",
@@ -258,6 +277,7 @@ def transcribe(
     except Exception as exc:
         if not _is_cuda_error(exc):
             raise AsrUnavailable(str(exc)) from exc
+        logger.warning("CUDA 推理失败，回退 CPU（会明显变慢）：%s", exc)
         cpu_model = _load_cpu(
             model_size or asr_model(), Path(download_root) if download_root else asr_dir()
         )
