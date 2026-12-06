@@ -20,7 +20,7 @@ cd InfoSort;
 **打包版**：解压后双击根目录的 `InfoSort.exe`（必须和 `_internal` 同目录），浏览器会自动打开 `8765`。
 
 > 首次运行可能提示「未知发布者」或「Windows 已保护你的电脑」：exe 未做代码签名，属正常现象。
-> 点「更多信息 → 仍要运行」即可；也可先 `Unblock-File .\InfoSort-0.1.0-win64.zip` 再解压。下载后建议用 Release 页面的 SHA256 校验。
+> 点「更多信息 → 仍要运行」即可；也可先 `Unblock-File .\InfoSort-0.1.1-win64.zip` 再解压。下载后建议用 Release 页面的 SHA256 校验。
 
 > 源码运行需要先装 `uv` 和 Node.js，见「前置准备」；打包版不需要。
 

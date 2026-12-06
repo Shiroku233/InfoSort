@@ -90,7 +90,7 @@ export default function RunPanel({
       </div>
 
       <p className="hint">
-        RAW = 本地生成的提纲/笔记，可直接预览；配置 AI 接口后可逐条精修成精修稿，最后选择下载哪一份。生成后每条右侧有「阅读/追问」。
+        本地生成的提纲/笔记，可直接预览；配置 AI 接口后可逐条精修成精修稿，最后选择下载哪一份。生成后每条右侧有「阅读/追问」。
       </p>
 
       <div className="plan">
